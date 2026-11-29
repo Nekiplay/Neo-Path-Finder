@@ -1,6 +1,10 @@
 --[[
     pathfinder.lua - NeoPathfinder bridge for NeoScripts.
 
+    Targets the ported lambda engine (com.nekiplay.neopathfinder.pathing)
+    through the static Java facade com.nekiplay.neopathfinder.api.PathAPI.
+    MC 26.2 official mappings.
+
     No Java glue code: everything goes through LuaJava reflection
     (`luajava.bindClass` / `luajava.newInstance` / `luajava.createProxy`),
     which NeoScripts already provides (its `luajava` table is a
@@ -80,8 +84,10 @@ M.to_table = to_table
 local function say(text)
     local p = player()
     if p ~= nil then
+        -- MC 26.2 official: Player.displayClientMessage(Component, boolean)
         local sent = pcall(function()
-            p.addMessage(tostring(text))
+            local component = M.bind("net.minecraft.network.chat.Component"):literal(tostring(text))
+            p:displayClientMessage(component, false)
         end)
         if sent then
             return
@@ -136,12 +142,43 @@ function M.is_running()
     return API:isRunning()
 end
 
+--- True only while the certified trajectory is executed frame by frame.
 function M.is_pathing()
     return API:isPathing()
 end
 
 function M.has_waypoints()
     return API:hasWaypoints()
+end
+
+--- Engine state name: Idle / Settling / Planning / Rehearsing / Aligning /
+--- Executing / Complete / Failed.
+function M.state()
+    local state = API:getState()
+    if state == nil then
+        return "Idle"
+    end
+    return state:getClass():getSimpleName()
+end
+
+--- Failure reason when the engine state is Failed, otherwise nil.
+function M.failure_reason()
+    local state = API:getState()
+    if state == nil then
+        return nil
+    end
+    local okReason, reason = pcall(function()
+        return state:getReason()
+    end)
+    if okReason and reason ~= nil then
+        return tostring(reason)
+    end
+    return nil
+end
+
+--- Status line of a running block find / entity follow, "" when none.
+function M.find_status()
+    return API:getFindStatus()
 end
 
 --- {x, y, z} of the player's feet, or nil when not in a world.
@@ -167,12 +204,12 @@ function M.block_pos()
     return blockpos(p.x, p.y, p.z)
 end
 
---- The block the executor is walking toward, or nil.
+--- The goal of the published path (or last queued waypoint while planning), or nil.
 function M.target()
     return to_table(API:getCurrentTarget())
 end
 
---- The block the executor started the current segment from, or nil.
+--- The player's current feet block, or nil when not in a world.
 function M.start_point()
     return to_table(API:getCurrentPosition())
 end
@@ -188,25 +225,64 @@ function M.waypoints()
     return out
 end
 
---- Telemetry of the last search, or nil when nothing ran yet.
+--- Live walk telemetry of the new engine. Never nil (empty table fields when
+--- nothing ran yet). `published` is a summary of the certified path, or nil.
 function M.telemetry()
-    local t = API:getLastTelemetry()
+    local t = API:getTelemetry()
     if t == nil then
         return nil
     end
-    return {
-        success = t:success(),
-        failure_reason = t:failureReason(),
-        search_ms = t:searchMs(),
-        smoothing_ms = t:smoothingMs(),
-        total_ms = t:getTotalMs(),
-        expanded_nodes = t:expandedNodes(),
-        open_set_peak = t:openSetPeak(),
-        iterations = t:iterations(),
-        path_length = t:pathLength(),
-        smoothed_path_length = t:smoothedPathLength(),
-        direct_walk = t:directWalk(),
+
+    local out = {
+        max_deviation = t:getMaxDeviation(),
+        adopted = t:getAdopted(),
+        recoveries = t:getRecoveries(),
+        rejected_improvements = t:getRejectedImprovements(),
+        holds = t:getHolds(),
+        repairs = t:getRepairs(),
+        pushes = t:getPushes(),
+        leg = t:getLeg(),
+        queued_waypoints = t:getQueuedWaypoints(),
+        session_restarts = t:getSessionRestarts(),
+        cadence = t:getCadence(),
     }
+
+    -- Executed positions trail, oldest first, as {x, y, z}.
+    local okTrail, trail = pcall(function()
+        local src = t:getTrail()
+        local n = src:size()
+        local acc = {}
+        for i = 0, n - 1 do
+            local v = src:get(i)
+            acc[i + 1] = { x = v:x(), y = v:y(), z = v:z() }
+        end
+        return acc
+    end)
+    out.trail = okTrail and trail or {}
+
+    -- Certified path summary (route + trajectory plan), when one is published.
+    local okPub, pub = pcall(function()
+        local p = t:getPublished()
+        if p == nil then
+            return nil
+        end
+        local goal = p:getFinalGoal()
+        local summary = {
+            attempts = p:getAttempts(),
+            plan_ms = p:getPlanMillis(),
+            partial = p:getPartial(),
+            goal = { x = goal:getX(), y = goal:getY(), z = goal:getZ() },
+            control_segments = p:getControlSegments(),
+            excess_ratio = p:getExcessRatio(),
+        }
+        pcall(function()
+            summary.frames = p:getPlan():getTape():getFrameCount()
+        end)
+        return summary
+    end)
+    out.published = okPub and pub or nil
+
+    return out
 end
 
 --- Horizontal distance from the player to x, z.
@@ -220,22 +296,13 @@ end
 
 -- behaviour ------------------------------------------------------------
 
---- Upper bound on A* loop passes per search (default 2,000,000).
-function M.set_search_limit(iterations)
-    API:setSearchLimit(math.floor(iterations))
-end
-
-function M.search_limit()
-    return API:getSearchLimit()
-end
-
+--- Allow/forbid sprinting; takes effect on the next start()/go().
 function M.set_sprint(allowed)
     API:setSprintAllowed(allowed and true or false)
 end
 
---- fixed=true -> constant rotation time, otherwise distance-based easing.
-function M.set_rotation(fixed, time_ms, distance_factor)
-    API:setRotationProfile(fixed and true or false, math.floor(time_ms or 500), distance_factor or 2.0)
+function M.is_sprint_allowed()
+    return API:isSprintAllowed()
 end
 
 -- callbacks ------------------------------------------------------------

@@ -10,7 +10,7 @@
     "client.MixinLivingEntity",
     "client.ClientPlayerEntityAccessor",
     "client.MixinLocalPlayerInput",
-    "client.MixinClientPacketListener",
+    "client.MixinLevel",
     "client.MixinConnection"
   ]
 }
