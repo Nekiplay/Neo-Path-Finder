@@ -315,14 +315,14 @@ internal class PlanningJob(
 		const val IMPROVER_PATIENCE_MILLIS = 600_000L
 
 		val PLANNER: ExecutorService = Executors.newSingleThreadExecutor { task ->
-			Thread(task, "NeoLambda-PathPlanner").apply {
+			Thread(task, "NeoPathfinder-PathPlanner").apply {
 				isDaemon = true
 				priority = PLANNER_THREAD_PRIORITY
 			}
 		}
 
 		val DUMPS: ExecutorService = Executors.newSingleThreadExecutor { task ->
-			Thread(task, "NeoLambda-PlanDumps").apply {
+			Thread(task, "NeoPathfinder-PlanDumps").apply {
 				isDaemon = true
 				priority = PLANNER_THREAD_PRIORITY
 			}

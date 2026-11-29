@@ -402,7 +402,7 @@ internal object PlanDump {
 			val base = BOX_COUNT_FIELD + 1 + box * 6
 			shape = Shapes.or(
 				shape,
-				Shapes.box(
+				Shapes.create(
 					AABB(
 						parts[base].toDouble(), parts[base + 1].toDouble(), parts[base + 2].toDouble(),
 						parts[base + 3].toDouble(), parts[base + 4].toDouble(), parts[base + 5].toDouble(),

@@ -9,7 +9,7 @@ import java.util.*
 
 enum class BlockSource(val label: String) {
 	LOADED("loaded chunks"),
-	STORE("Lambda's terrain cache"),
+	STORE("NeoPathfinder's terrain cache"),
 	BARITONE("Baritone's cache"),
 }
 

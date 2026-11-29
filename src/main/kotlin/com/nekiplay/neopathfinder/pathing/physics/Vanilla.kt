@@ -156,7 +156,7 @@ internal fun BlockState.bounceFactor(): Double = when {
 
 internal fun BlockState.bubbles(): BubbleColumn? = when {
 	!`is`(Blocks.BUBBLE_COLUMN) -> null
-	getValue(BubbleColumnBlock.DRAG) -> BubbleColumn.DRAG
+	getValue(BubbleColumnBlock.DRAG_DOWN) -> BubbleColumn.DRAG
 	else -> BubbleColumn.LIFT
 }
 
@@ -165,7 +165,7 @@ internal fun BlockState.fallRule(): FallRule = when {
 	block is BedBlock -> FallRule.BED
 	`is`(Blocks.SLIME_BLOCK) -> FallRule.NONE
 	`is`(Blocks.FARMLAND) -> FallRule.FARMLAND
-	`is`(Blocks.POINTED_DRIPSTONE) && getValue(PointedDripstoneBlock.VERTICAL_DIRECTION) == Direction.UP &&
+	`is`(Blocks.POINTED_DRIPSTONE) && getValue(PointedDripstoneBlock.TIP_DIRECTION) == Direction.UP &&
 			getValue(PointedDripstoneBlock.THICKNESS) == SpeleothemThickness.TIP -> FallRule.STALAGMITE
 	else -> FallRule.NORMAL
 }

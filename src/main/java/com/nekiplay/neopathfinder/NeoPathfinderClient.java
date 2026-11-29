@@ -7,7 +7,6 @@ import com.lambda.event.events.WorldEvent;
 import com.nekiplay.neopathfinder.command.PathCommand;
 import com.nekiplay.neopathfinder.event.MotionUpdateEvent;
 import com.nekiplay.neopathfinder.handler.RotationHandler;
-import com.nekiplay.neopathfinder.pathfinder.PathManager;
 import com.nekiplay.neopathfinder.util.Logger;
 import com.nekiplay.neopathfinder.util.RenderUtil;
 import net.fabricmc.api.ClientModInitializer;
@@ -44,7 +43,6 @@ public class NeoPathfinderClient implements ClientModInitializer {
                 return;
             }
             RotationHandler.getInstance().onTick();
-            PathManager.getInstance().onClientTick();
         });
 
         // Ported engine event bus: tick / chunk / disconnect hooks.
@@ -61,7 +59,6 @@ public class NeoPathfinderClient implements ClientModInitializer {
             }
             RenderUtil.beginWorldRender(context);
             RotationHandler.getInstance().onWorldRender(context);
-            PathManager.getInstance().renderInWorld(context);
             com.nekiplay.neopathfinder.pathing.render.PathingRenderer.renderInWorld(context);
             RenderUtil.endWorldRender();
         });

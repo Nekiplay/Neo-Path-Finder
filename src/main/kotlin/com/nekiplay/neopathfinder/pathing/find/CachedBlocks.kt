@@ -50,7 +50,7 @@ internal class CachedBlocks(
 		}
 		areas.sortBy { it.distance }
 		val readers = Executors.newFixedThreadPool(READERS) { task ->
-			Thread(task, "NeoLambda-BlockFinder").apply {
+			Thread(task, "NeoPathfinder-BlockFinder").apply {
 				isDaemon = true
 				priority = PLANNER_THREAD_PRIORITY
 			}

@@ -145,7 +145,7 @@ class MovementSimulator(
 		if (touchingWater && input.sneak) velocity = velocity.add(0.0, -Vanilla.WATER_SINK_SPEED.toDouble(), 0.0)
 		hadForwardMovement = hasForwardMovement
 
-		if (movementInput.lengthSqr() != 0.0F) {
+		if (movementInput.lengthSquared() != 0.0F) {
 			movementInput = movementInput.scale(Vanilla.INPUT_DAMPING)
 
 			if (input.useItemSlowdown) {

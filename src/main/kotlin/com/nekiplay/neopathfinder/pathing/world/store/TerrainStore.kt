@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 
 class TerrainStore(val directory: Path) : AutoCloseable {
 	private val io = ScheduledThreadPoolExecutor(1) { task ->
-		Thread(task, "NeoLambda-TerrainStore").apply {
+		Thread(task, "NeoPathfinder-TerrainStore").apply {
 			isDaemon = true
 			priority = PLANNER_THREAD_PRIORITY
 		}

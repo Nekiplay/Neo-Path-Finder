@@ -188,7 +188,7 @@ object BlockFinder : Loadable {
 			searching = false
 			if (nearest.isEmpty()) {
 				if (follow && reached > 0) info("Reached $reached ${query.description}; no unvisited one is left.", PATHING_SOURCE)
-				else info("Found no ${query.description} to stand next to in loaded chunks, Lambda's terrain cache or Baritone's cache.", PATHING_SOURCE)
+				else info("Found no ${query.description} to stand next to in loaded chunks, NeoPathfinder's terrain cache or Baritone's cache.", PATHING_SOURCE)
 				cancelled = true
 				return
 			}

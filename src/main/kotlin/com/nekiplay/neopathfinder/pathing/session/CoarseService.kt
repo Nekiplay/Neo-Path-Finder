@@ -105,7 +105,7 @@ internal class CoarseService(
 	fun planner(leg: Int): CoarsePlanner = legs[leg].planner
 
 	fun start() {
-		Thread(::run, "NeoLambda-PathPlanner-coarse").apply {
+		Thread(::run, "NeoPathfinder-PathPlanner-coarse").apply {
 			isDaemon = true
 			priority = PLANNER_THREAD_PRIORITY
 		}.start()
