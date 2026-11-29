@@ -181,8 +181,8 @@ object PathingManager : Manager<PathingRequest>(0) {
 			val walk = session ?: return@listen
 			val input = with(walk) { inputForThisTick() } ?: return@listen
 			event.input.update(
-				forward = input.forward.toFloat(),
-				strafe = input.strafe.toFloat(),
+				forward = input.forward,
+				strafe = input.strafe,
 				jump = input.jump,
 				sneak = input.sneak,
 				sprint = input.sprint,

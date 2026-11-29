@@ -177,7 +177,7 @@ internal class CoarseFollower(
 		return (from until coarse.legCount).map { leg ->
 			val frames = walked[leg]?.takeIf { it.isNotEmpty() } ?: listOf(coarse.frame(leg) ?: return null)
 			val entry = frames.first()
-			PlanLeg(entry.route, edges.field(entry.goal, FieldLabels.minmax(frames.map { it.labels }), frames.last().sequence))
+			PlanLeg(entry.route, edges.field(entry.goal, FieldLabels.union(frames.map { it.labels }), frames.last().sequence))
 		}
 	}
 

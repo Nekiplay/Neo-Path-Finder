@@ -171,7 +171,7 @@ internal class BaritoneCache(private val directory: Path, private val minY: Int,
 
 		fun of(world: Level): BaritoneCache? {
 			val client = Minecraft.getInstance()
-			val root = client.singleplayerServer?.getSavePath(LevelResource.ROOT)?.normalize()?.resolve("baritone")
+			val root = client.singleplayerServer?.getWorldPath(LevelResource.ROOT)?.normalize()?.resolve("baritone")
 				?: client.currentServer?.let { server -> client.gameDirectory.toPath().resolve("baritone").resolve(if (server.isRealm) "realms" else server.ip) }
 				?: return null
 			val dimension = world.dimension().identifier()

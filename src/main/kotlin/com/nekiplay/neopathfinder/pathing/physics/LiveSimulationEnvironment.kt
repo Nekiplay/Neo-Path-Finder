@@ -34,7 +34,7 @@ class LiveSimulationEnvironment(
 		player.boundingBox = boundingBox
 		player.setOnGround(onGround)
 		return try {
-			player.adjustMovementForCollisions(movement)
+			player.collide(movement)
 		} finally {
 			player.boundingBox = prevBox
 			player.setOnGround(prevOnGround)
@@ -54,22 +54,22 @@ class LiveSimulationEnvironment(
 	override fun isFenceLike(pos: BlockPos): Boolean = world.getBlockState(pos).isFenceLike()
 
 	override fun isClimbable(pos: BlockPos): Boolean =
-		world.getBlockState(pos).is(BlockTags.CLIMBABLE)
+		world.getBlockState(pos).`is`(BlockTags.CLIMBABLE)
 
 	override fun bounceFactor(pos: BlockPos): Double = world.getBlockState(pos).bounceFactor()
 
 	override fun dampensSteppingSpeed(pos: BlockPos): Boolean =
-		world.getBlockState(pos).is(Blocks.SLIME_BLOCK)
+		world.getBlockState(pos).`is`(Blocks.SLIME_BLOCK)
 
-	override fun honey(pos: BlockPos): Boolean = world.getBlockState(pos).is(Blocks.HONEY_BLOCK)
+	override fun honey(pos: BlockPos): Boolean = world.getBlockState(pos).`is`(Blocks.HONEY_BLOCK)
 
-	override fun hotFloor(pos: BlockPos): Boolean = world.getBlockState(pos).is(Blocks.MAGMA_BLOCK)
+	override fun hotFloor(pos: BlockPos): Boolean = world.getBlockState(pos).`is`(Blocks.MAGMA_BLOCK)
 
 	override fun fallRule(pos: BlockPos): FallRule = world.getBlockState(pos).fallRule()
 
-	override fun water(pos: BlockPos): WaterPhysics? = world.getFluidState(pos).takeIf { it.is(FluidTags.WATER) }?.let {
+	override fun water(pos: BlockPos): WaterPhysics? = world.getFluidState(pos).takeIf { it.`is`(FluidTags.WATER) }?.let {
 		WaterPhysics(it.getHeight(world, pos), it.getFlow(world, pos), world.getBlockState(pos).bubbles())
 	}
 
-	override fun containsFluid(box: AABB): Boolean = world.containsFluid(box)
+	override fun containsFluid(box: AABB): Boolean = world.containsAnyLiquid(box)
 }

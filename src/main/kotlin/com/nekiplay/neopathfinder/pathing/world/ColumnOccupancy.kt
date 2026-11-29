@@ -56,14 +56,14 @@ internal class ColumnOccupancy(private val view: CoarseVoxelView) {
 		}
 		if (chunks <= tops.size) {
 			for (chunkX in (box.xs.first shr 4)..(box.xs.last shr 4)) for (chunkZ in (box.zs.first shr 4)..(box.zs.last shr 4)) {
-				if (tops.remove(ChunkPos.asLong(chunkX, chunkZ)) != null) forgot = true
+				if (tops.remove(ChunkPos.pack(chunkX, chunkZ)) != null) forgot = true
 			}
 		} else {
 			val columns = tops.keys.iterator()
 			while (columns.hasNext()) {
 				val key = columns.nextLong()
-				val minX = ChunkPos.getPackedX(key) shl 4
-				val minZ = ChunkPos.getPackedZ(key) shl 4
+				val minX = ChunkPos.getX(key) shl 4
+				val minZ = ChunkPos.getZ(key) shl 4
 				if (!box.overlaps(minX, box.ys.first, minZ, minX + 15, box.ys.last, minZ + 15)) continue
 				columns.remove()
 				forgot = true
@@ -136,7 +136,7 @@ internal class ColumnOccupancy(private val view: CoarseVoxelView) {
 	}
 
 	fun top(x: Int, z: Int): Int {
-		val key = ChunkPos.asLong(x shr 4, z shr 4)
+		val key = ChunkPos.pack(x shr 4, z shr 4)
 		val columns = tops.get(key) ?: knownTops(x shr 4, z shr 4).also { tops.put(key, it) }
 		return columns[((z and 15) shl 4) or (x and 15)]
 	}

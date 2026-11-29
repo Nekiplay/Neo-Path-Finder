@@ -58,7 +58,7 @@ object BlockPhysicsCapture {
 
 	fun coarseVoxelOf(shape: VoxelShape, bouncy: Boolean = false, velocityMultiplier: Double = 1.0): CoarseVoxel {
 		if (shape.isEmpty) return CoarseVoxel.AIR
-		val underBody = Shapes.combineAndSimplify(shape, CENTERED_SUPPORT_COLUMN, BooleanOp.AND)
+		val underBody = Shapes.join(shape, CENTERED_SUPPORT_COLUMN, BooleanOp.AND)
 		val top = if (underBody.isEmpty) 0.0 else underBody.max(Direction.Axis.Y)
 		val standsProud = top > 1.0 + Vanilla.COLLISION_EPSILON
 		return CoarseVoxel(
@@ -79,28 +79,28 @@ object BlockPhysicsCapture {
 		val physics = settled(state, world, pos, shapeContext, hazards)
 		if (!hazards.openDoors) return physics
 		val pairedY = pairing(state, world, pos) ?: return physics
-		val open = state.get(BlockStateProperties.OPEN)
+		val open = state.getValue(BlockStateProperties.OPEN)
 		val other = settled(state.cycle(BlockStateProperties.OPEN), world, pos, shapeContext, hazards)
 		return DoorToggle(if (open) other else physics, if (open) physics else other, pairedY, open).physics(open)
 	}
 
 	fun toggles(state: BlockState): Boolean =
-		DoorBlock.isWoodenDoor(state) || state.block is FenceGateBlock || state.block is TrapDoorBlock && !state.is(Blocks.IRON_TRAPDOOR)
+		DoorBlock.isWoodenDoor(state) || state.block is FenceGateBlock || state.block is TrapDoorBlock && !state.`is`(Blocks.IRON_TRAPDOOR)
 
 	private fun pairing(state: BlockState, world: BlockGetter, pos: BlockPos): Int? = when {
-		DoorBlock.isWoodenDoor(state) -> if (state.get(DoorBlock.HALF) == DoubleBlockHalf.LOWER) 1 else -1
+		DoorBlock.isWoodenDoor(state) -> if (state.getValue(DoorBlock.HALF) == DoubleBlockHalf.LOWER) 1 else -1
 		state.block is FenceGateBlock -> 0
-		state.block is TrapDoorBlock && !state.is(Blocks.IRON_TRAPDOOR) && !world.getBlockState(pos.below()).is(BlockTags.CLIMBABLE) -> 0
+		state.block is TrapDoorBlock && !state.`is`(Blocks.IRON_TRAPDOOR) && !world.getBlockState(pos.below()).`is`(BlockTags.CLIMBABLE) -> 0
 		else -> null
 	}
 
 	private fun settled(state: BlockState, world: BlockGetter, pos: BlockPos, shapeContext: CollisionContext, hazards: HazardRules): SnapshotBlockPhysics {
-		val shape = if (state.is(Blocks.POWDER_SNOW)) Shapes.empty() else state.getCollisionShape(world, pos, shapeContext)
+		val shape = if (state.`is`(Blocks.POWDER_SNOW)) Shapes.empty() else state.getCollisionShape(world, pos, shapeContext)
 		val unsupported = unsupportedPhysics(state, hazards)
-		val slime = state.is(Blocks.SLIME_BLOCK)
+		val slime = state.`is`(Blocks.SLIME_BLOCK)
 		val coarseVoxel = when {
 			unsupported != null -> CoarseVoxel.UNKNOWN
-			state.is(BlockTags.CLIMBABLE) -> CoarseVoxel.CLIMBABLE
+			state.`is`(BlockTags.CLIMBABLE) -> CoarseVoxel.CLIMBABLE
 			state.bubbles() == BubbleColumn.DRAG -> CoarseVoxel.HAZARD
 			!state.fluidState.isEmpty && shape.isEmpty -> CoarseVoxel.WATER
 			else -> coarseVoxelOf(shape, bouncy = slime, velocityMultiplier = state.block.speedFactor.toDouble())
@@ -116,19 +116,19 @@ object BlockPhysicsCapture {
 			fenceLike = state.isFenceLike(),
 			bounceFactor = state.bounceFactor(),
 			dampensSteppingSpeed = slime,
-			water = state.fluidState.takeIf { it.is(FluidTags.WATER) }?.let {
+			water = state.fluidState.takeIf { it.`is`(FluidTags.WATER) }?.let {
 				WaterPhysics(it.getHeight(world, pos), it.getFlow(world, pos), state.bubbles())
 			},
-			hotFloor = hazards.sneakOnMagma && state.is(Blocks.MAGMA_BLOCK),
+			hotFloor = hazards.sneakOnMagma && state.`is`(Blocks.MAGMA_BLOCK),
 			fallRule = if (cushionedByWater(state, shape, world, pos)) FallRule.NONE else state.fallRule(),
-			honey = state.is(Blocks.HONEY_BLOCK),
-			exceedsCube = state.exceedsCube(),
+			honey = state.`is`(Blocks.HONEY_BLOCK),
+			exceedsCube = state.hasLargeCollisionShape(),
 			outline = outline,
 		)
 	}
 
 	private fun rayOutline(state: BlockState, world: BlockGetter, pos: BlockPos, shapeContext: CollisionContext, collision: VoxelShape): VoxelShape? {
-		val outline = state.getOutlineShape(world, pos, shapeContext)
+		val outline = state.getShape(world, pos, shapeContext)
 		if (state.hasOffsetFunction() && collision.isEmpty && !outline.isEmpty) {
 			return Shapes.box(0.0, 0.0, 0.0, 1.0, (outline.max(Direction.Axis.Y) - state.getOffset(pos).y).coerceAtMost(1.0), 1.0)
 		}
@@ -137,16 +137,16 @@ object BlockPhysicsCapture {
 
 	private fun cushionedByWater(state: BlockState, shape: VoxelShape, world: BlockGetter, pos: BlockPos): Boolean {
 		val fluid = state.fluidState
-		return !(fluid.isEmpty || !fluid.is(FluidTags.WATER) || shape.isEmpty) && shape.max(Direction.Axis.Y) < fluid.getHeight(world, pos)
+		return !(fluid.isEmpty || !fluid.`is`(FluidTags.WATER) || shape.isEmpty) && shape.max(Direction.Axis.Y) < fluid.getHeight(world, pos)
 	}
 
 	private fun unsupportedPhysics(state: BlockState, hazards: HazardRules): UnsupportedPhysics? = when {
-		!state.fluidState.isEmpty && (!state.fluidState.is(FluidTags.WATER) || state.is(BlockTags.CLIMBABLE)) -> UnsupportedPhysicsKind.FLUID
-		state.is(Blocks.COBWEB) -> UnsupportedPhysicsKind.COBWEB
-		state.is(Blocks.POWDER_SNOW) -> UnsupportedPhysicsKind.POWDER_SNOW
-		state.is(Blocks.SWEET_BERRY_BUSH) -> UnsupportedPhysicsKind.SWEET_BERRY_BUSH
-		hazards.avoidFire && (state.is(BlockTags.FIRE) || CampfireBlock.isLitCampfire(state)) -> UnsupportedPhysicsKind.FIRE
-		hazards.avoidCacti && state.is(Blocks.CACTUS) -> UnsupportedPhysicsKind.CACTUS
+		!state.fluidState.isEmpty && (!state.fluidState.`is`(FluidTags.WATER) || state.`is`(BlockTags.CLIMBABLE)) -> UnsupportedPhysicsKind.FLUID
+		state.`is`(Blocks.COBWEB) -> UnsupportedPhysicsKind.COBWEB
+		state.`is`(Blocks.POWDER_SNOW) -> UnsupportedPhysicsKind.POWDER_SNOW
+		state.`is`(Blocks.SWEET_BERRY_BUSH) -> UnsupportedPhysicsKind.SWEET_BERRY_BUSH
+		hazards.avoidFire && (state.`is`(BlockTags.FIRE) || CampfireBlock.isLitCampfire(state)) -> UnsupportedPhysicsKind.FIRE
+		hazards.avoidCacti && state.`is`(Blocks.CACTUS) -> UnsupportedPhysicsKind.CACTUS
 		else -> null
 	}?.let { kind ->
 		UnsupportedPhysics(

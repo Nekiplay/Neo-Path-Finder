@@ -164,7 +164,7 @@ object BlockFinder : Loadable {
 			val radius = Minecraft.getInstance().options.effectiveRenderDistance + Vanilla.CHUNK_MAP_MARGIN + 1
 			var nearest = Double.POSITIVE_INFINITY
 			for (chunkX in player.chunkPosition().x - radius..player.chunkPosition().x + radius) for (chunkZ in player.chunkPosition().z - radius..player.chunkPosition().z + radius) {
-				if (ChunkPos.asLong(chunkX, chunkZ) in loaded) continue
+				if (ChunkPos.pack(chunkX, chunkZ) in loaded) continue
 				val dx = origin.x - origin.x.coerceIn((chunkX shl 4) + 0.5, (chunkX shl 4) + 15.5)
 				val dz = origin.z - origin.z.coerceIn((chunkZ shl 4) + 0.5, (chunkZ shl 4) + 15.5)
 				nearest = minOf(nearest, dx * dx + dz * dz)
@@ -178,7 +178,7 @@ object BlockFinder : Loadable {
 			val centreZ = player.chunkPosition().z
 			val chunks = LongOpenHashSet()
 			for (chunkX in centreX - radius..centreX + radius) for (chunkZ in centreZ - radius..centreZ + radius) {
-				if (world.chunkSource.hasChunk(chunkX, chunkZ)) chunks.add(ChunkPos.asLong(chunkX, chunkZ))
+				if (world.chunkSource.hasChunk(chunkX, chunkZ)) chunks.add(ChunkPos.pack(chunkX, chunkZ))
 			}
 			return chunks
 		}

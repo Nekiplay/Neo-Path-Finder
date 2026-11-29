@@ -149,23 +149,23 @@ object Vanilla {
 }
 
 internal fun BlockState.bounceFactor(): Double = when {
-	is(Blocks.SLIME_BLOCK) -> Vanilla.SLIME_BOUNCE_FACTOR
+	`is`(Blocks.SLIME_BLOCK) -> Vanilla.SLIME_BOUNCE_FACTOR
 	block is BedBlock -> Vanilla.BED_BOUNCE_FACTOR.toDouble()
 	else -> 0.0
 }
 
 internal fun BlockState.bubbles(): BubbleColumn? = when {
-	!is(Blocks.BUBBLE_COLUMN) -> null
-	get(BubbleColumnBlock.DRAG) -> BubbleColumn.DRAG
+	!`is`(Blocks.BUBBLE_COLUMN) -> null
+	getValue(BubbleColumnBlock.DRAG) -> BubbleColumn.DRAG
 	else -> BubbleColumn.LIFT
 }
 
 internal fun BlockState.fallRule(): FallRule = when {
-	is(Blocks.HAY_BLOCK) || is(Blocks.HONEY_BLOCK) -> FallRule.HAY
+	`is`(Blocks.HAY_BLOCK) || `is`(Blocks.HONEY_BLOCK) -> FallRule.HAY
 	block is BedBlock -> FallRule.BED
-	is(Blocks.SLIME_BLOCK) -> FallRule.NONE
-	is(Blocks.FARMLAND) -> FallRule.FARMLAND
-	is(Blocks.POINTED_DRIPSTONE) && get(PointedDripstoneBlock.VERTICAL_DIRECTION) == Direction.UP &&
-			get(PointedDripstoneBlock.THICKNESS) == SpeleothemThickness.TIP -> FallRule.STALAGMITE
+	`is`(Blocks.SLIME_BLOCK) -> FallRule.NONE
+	`is`(Blocks.FARMLAND) -> FallRule.FARMLAND
+	`is`(Blocks.POINTED_DRIPSTONE) && getValue(PointedDripstoneBlock.VERTICAL_DIRECTION) == Direction.UP &&
+			getValue(PointedDripstoneBlock.THICKNESS) == SpeleothemThickness.TIP -> FallRule.STALAGMITE
 	else -> FallRule.NORMAL
 }

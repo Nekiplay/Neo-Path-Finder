@@ -124,7 +124,7 @@ class MovementSimulator(
 		var movementInput = Vec2(
 			input.strafe.coerceIn(-1.0, 1.0).toFloat(),
 			input.forward.coerceIn(-1.0, 1.0).toFloat(),
-		).normalize()
+		).normalized()
 
 		val hasForwardMovement = movementInput.y > Vanilla.FORWARD_INPUT_EPSILON
 		if (inSneakingPose || input.forward < 0.0) doubleTapSprintTicks = 0

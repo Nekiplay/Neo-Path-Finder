@@ -8,7 +8,7 @@ import net.minecraft.util.Mth
 import kotlin.math.floor
 
 fun LocalPlayer.fallLimits(acceptedDamage: Int): FallLimits {
-	if (abilities.mayfly || hasStatusEffect(MobEffects.SLOW_FALLING)) return FallLimits.IMMUNE
+	if (abilities.mayfly || hasEffect(MobEffects.SLOW_FALLING)) return FallLimits.IMMUNE
 	return FallLimits(
 		acceptedDamage = acceptedDamage,
 		safeFallDistance = getAttributeValue(Attributes.SAFE_FALL_DISTANCE),

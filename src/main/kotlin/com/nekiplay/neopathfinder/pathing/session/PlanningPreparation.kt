@@ -58,7 +58,7 @@ internal data class PlanningPreparation(
 
 internal fun resolveGoalStance(player: LocalPlayer, goal: Stance): Stance {
 	val world = player.level()
-	if (!world.isChunkLoaded(goal.x shr 4, goal.z shr 4)) return goal
+	if (!world.hasChunk(goal.x shr 4, goal.z shr 4)) return goal
 	val pos = BlockPos(goal.x, goal.y, goal.z)
 	val state = world.getBlockState(pos)
 	if (state.getOptionalValue(BlockStateProperties.DOUBLE_BLOCK_HALF).orElse(null) == DoubleBlockHalf.UPPER) return goal.offset(0, -1, 0)
@@ -143,7 +143,7 @@ internal fun preparePlanning(
 		)
 	}
 
-	if (!player.level().worldBorder.contains(BlockPos(goal.x, goal.y, goal.z))) {
+	if (!player.level().worldBorder.isWithinBounds(BlockPos(goal.x, goal.y, goal.z))) {
 		return PlanningPreparationResult.Failed("destination is outside the world border")
 	}
 
@@ -210,5 +210,5 @@ private fun footing(player: LocalPlayer, initial: MovementSimulationState): Stan
 private fun standsOn(player: LocalPlayer, stance: Stance): Boolean {
 	val below = BlockPos(stance.x, stance.y - 1, stance.z)
 	val state = player.level().getBlockState(below)
-	return !state.is(BlockTags.CLIMBABLE) && !state.getCollisionShape(player.level(), below).isEmpty
+	return !state.`is`(BlockTags.CLIMBABLE) && !state.getCollisionShape(player.level(), below).isEmpty
 }

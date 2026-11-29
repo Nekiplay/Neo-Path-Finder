@@ -39,7 +39,7 @@ enum class CollisionClass {
 }
 
 fun VoxelShape.flatBoxes(): DoubleArray {
-	val boxes = boundingBoxes
+	val boxes = toAabbs()
 	val flat = DoubleArray(boxes.size * 6)
 	for ((index, box) in boxes.withIndex()) {
 		flat[6 * index] = box.minX

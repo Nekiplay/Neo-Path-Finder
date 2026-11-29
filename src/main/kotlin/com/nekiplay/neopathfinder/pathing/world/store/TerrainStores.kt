@@ -34,7 +34,7 @@ object TerrainStores {
 		val client = Minecraft.getInstance()
 		val server = client.singleplayerServer
 		val name = when {
-			server != null -> "${server.getSavePath(LevelResource.ROOT).normalize().fileName}-%08x".format(server.overworld().seed.hashCode())
+			server != null -> "${server.getWorldPath(LevelResource.ROOT).normalize().fileName}-%08x".format(server.overworld().seed.hashCode())
 			else -> client.currentServer?.ip ?: "unknown"
 		}
 		return name.lowercase().replace(UNSAFE, "_")

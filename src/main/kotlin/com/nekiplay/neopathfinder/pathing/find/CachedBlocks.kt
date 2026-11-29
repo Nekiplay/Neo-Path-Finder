@@ -89,7 +89,7 @@ internal class CachedBlocks(
 
 	private fun scanTile(tile: Long, query: BlockQuery, nearest: NearestBlocks) {
 		for ((sectionKey, section) in tile(tile)) {
-			if (ChunkPos.asLong(SectionPos.x(sectionKey), SectionPos.z(sectionKey)) in loaded) continue
+			if (ChunkPos.pack(SectionPos.x(sectionKey), SectionPos.z(sectionKey)) in loaded) continue
 			if (!nearest.reaches(sectionKey) || section.blockNames.none(query::mayMatchName)) continue
 			nearest.scan(sectionKey, decoded(sectionKey) ?: continue, query, BlockSource.STORE, exposed)
 		}
@@ -98,7 +98,7 @@ internal class CachedBlocks(
 	private fun scanRegion(region: Long, query: BlockQuery, nearest: NearestBlocks) {
 		val remembered = region(region) ?: return
 		remembered.forEachChunk { chunkX, chunkZ, chunk ->
-			if (ChunkPos.asLong(chunkX, chunkZ) in loaded) return@forEachChunk
+			if (ChunkPos.pack(chunkX, chunkZ) in loaded) return@forEachChunk
 			val baseX = chunkX shl 4
 			val baseZ = chunkZ shl 4
 			if (nearest.boxDistance(baseX, minY, baseZ, baseX + 15, maxY, baseZ + 15) >= nearest.farthest) return@forEachChunk

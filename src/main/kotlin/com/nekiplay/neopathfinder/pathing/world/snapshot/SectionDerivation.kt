@@ -19,7 +19,7 @@ internal object SectionDerivation {
 	fun derive(container: PalettedContainer<BlockState>, table: BlockPhysicsTable, baseX: Int, baseY: Int, baseZ: Int, world: BlockGetter): ImmutableSnapshotSection {
 		val data = container.data
 		val palette = data.palette()
-		if (palette.size == 1) table.entry(palette.get(0)).physics?.let { return ImmutableSnapshotSection.uniform(it) }
+		if (palette.size == 1) table.entry(palette.valueFor(0)).physics?.let { return ImmutableSnapshotSection.uniform(it) }
 		val ids = IntArray(SECTION_CELL_COUNT)
 		data.storage().unpack(ids)
 		val narrow = if (palette.size <= ARRAY_MAPPED) IntArray(palette.size).also { it.fill(UNMAPPED) } else null
@@ -35,7 +35,7 @@ internal object SectionDerivation {
 			val id = ids[index]
 			var mapped = if (narrow != null) narrow[id] else wide!!.get(id)
 			if (mapped == UNMAPPED) {
-				mapped = table.entry(palette.get(id)).physics?.let(::slotOf) ?: POSITIONAL
+				mapped = table.entry(palette.valueFor(id)).physics?.let(::slotOf) ?: POSITIONAL
 				if (narrow != null) narrow[id] = mapped else wide!!.put(id, mapped)
 			}
 			if (mapped == POSITIONAL) positional = true
@@ -47,7 +47,7 @@ internal object SectionDerivation {
 			for (index in 0 until SECTION_CELL_COUNT) {
 				if (cells[index] != POSITIONAL) continue
 				pos.set(baseX + (index and 15), baseY + (index ushr 8), baseZ + ((index ushr 4) and 15))
-				cells[index] = slotOf(table.physics(palette.get(ids[index]), view, pos))
+				cells[index] = slotOf(table.physics(palette.valueFor(ids[index]), view, pos))
 			}
 		}
 		return ImmutableSnapshotSection.indexed(physics.toTypedArray(), cells)
@@ -66,7 +66,7 @@ internal object SectionDerivation {
 			val y = pos.y - baseY
 			val z = pos.z - baseZ
 			if (x !in 0..15 || y !in 0..15 || z !in 0..15) return world.getBlockState(pos)
-			return palette.get(ids[(y shl 8) or (z shl 4) or x])
+			return palette.valueFor(ids[(y shl 8) or (z shl 4) or x])
 		}
 
 		override fun getFluidState(pos: BlockPos): FluidState = getBlockState(pos).fluidState

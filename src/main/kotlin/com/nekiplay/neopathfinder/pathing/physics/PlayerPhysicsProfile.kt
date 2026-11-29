@@ -89,12 +89,12 @@ data class PlayerPhysicsProfile(
 
 		private fun canSprint(player: LocalPlayer): Boolean {
 			val blockedByItem = player.isUsingItem && !player.activeItem.getOrDefault(DataComponents.USE_EFFECTS, UseEffects.DEFAULT).canSprint()
-			return !player.isMobilityRestricted && (player.foodData.canSprint() || player.abilities.mayfly) && !blockedByItem
+			return !player.isMobilityRestricted && (player.foodData.hasEnoughFood() || player.abilities.mayfly) && !blockedByItem
 		}
 
 		fun capture(player: LocalPlayer): PlayerPhysicsProfile {
 			val liveSpeed = player.getAttributeValue(Attributes.MOVEMENT_SPEED)
-			val sprintBoosted = player.getAttributeInstance(Attributes.MOVEMENT_SPEED)
+			val sprintBoosted = player.getAttribute(Attributes.MOVEMENT_SPEED)
 				?.hasModifier(SPRINTING_SPEED_MODIFIER_ID) == true
 			val standingDimensions = player.getDimensions(Pose.STANDING)
 			val crouchingDimensions = player.getDimensions(Pose.CROUCHING)
@@ -121,7 +121,7 @@ data class PlayerPhysicsProfile(
 				canDrown = !player.abilities.invulnerable && !player.hasEffect(MobEffects.WATER_BREATHING) &&
 						!player.hasEffect(MobEffects.CONDUIT_POWER),
 				useItemSpeed = player.activeItem.getOrDefault(DataComponents.USE_EFFECTS, UseEffects.DEFAULT).speedMultiplier(),
-				blockReach = player.blockInteractionRange,
+				blockReach = player.blockInteractionRange(),
 			)
 		}
 	}

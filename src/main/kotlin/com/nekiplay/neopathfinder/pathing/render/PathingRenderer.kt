@@ -72,7 +72,7 @@ object PathingRenderer : Loadable {
 		if (config.renderGoal) canvas.goal(path)
 	}
 
-	private inner class Canvas(
+	private class Canvas(
 		val collector: SubmitNodeCollector,
 		val pose: PoseStack,
 		val cam: Vec3,

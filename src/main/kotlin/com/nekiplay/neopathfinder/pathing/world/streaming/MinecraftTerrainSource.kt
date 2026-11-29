@@ -35,7 +35,7 @@ internal class MinecraftTerrainSource(
 	private val searchDistance: Int = Int.MAX_VALUE,
 ) : TerrainSource {
 	private val chunkManager = world.chunkSource
-	private val bottomSection = world.bottomSectionCoord
+	private val bottomSection = world.minSectionY
 	private val view = LiveBlockView()
 	private val obstacles = EntityObstacles()
 	private val occupied = LongOpenHashSet()
@@ -106,7 +106,7 @@ internal class MinecraftTerrainSource(
 			for (section in sections) {
 				val palette = section.states.data.palette()
 				if (palette.size > PALETTE_SCAN_LIMIT) return BlockPhysicsTable.ALL
-				for (id in 0 until palette.size) flags = flags or table.entry(palette.get(id)).flags
+				for (id in 0 until palette.size) flags = flags or table.entry(palette.valueFor(id)).flags
 			}
 		} catch (_: RuntimeException) {
 			return BlockPhysicsTable.ALL

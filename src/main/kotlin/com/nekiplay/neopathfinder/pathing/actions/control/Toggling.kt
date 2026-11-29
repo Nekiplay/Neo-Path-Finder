@@ -85,9 +85,9 @@ internal class Toggling(
 	private fun aimable(pending: List<ToggleTarget>): List<BlockPos> = pending.filter { progress + 1 >= it.after }.map { it.pos }
 
 	private fun fits(observed: MovementSimulationState, target: ToggleTarget): Boolean {
-		val toggle = world.readBlock(target.position().x, target.position().y, target.position().z)?.toggle ?: return false
+		val toggle = world.readBlock(target.pos.x, target.pos.y, target.pos.z)?.toggle ?: return false
 		val shape = (if (target.open) toggle.opened else toggle.closed).collisionShape
-		return clear(observed, target.position(), shape, 0.0) && (toggle.pairedY == 0 || clear(observed, target.position().above(toggle.pairedY), shape, 0.0))
+		return clear(observed, target.pos, shape, 0.0) && (toggle.pairedY == 0 || clear(observed, target.pos.above(toggle.pairedY), shape, 0.0))
 	}
 
 	private fun advance(observed: MovementSimulationState) {
@@ -111,7 +111,7 @@ internal class Toggling(
 	}
 
 	private fun behind(pos: BlockPos, ahead: Int): Boolean = targets.none { target ->
-		target.position().x == pos.x && target.position().z == pos.z && abs(target.position().y - pos.y) <= 1 && active(target, ahead)
+		target.pos.x == pos.x && target.pos.z == pos.z && abs(target.pos.y - pos.y) <= 1 && active(target, ahead)
 	}
 
 	private fun active(target: ToggleTarget, ahead: Int): Boolean = minOf(target.segment + PASSED_SEGMENTS, chain.lastIndex) > progress + ahead

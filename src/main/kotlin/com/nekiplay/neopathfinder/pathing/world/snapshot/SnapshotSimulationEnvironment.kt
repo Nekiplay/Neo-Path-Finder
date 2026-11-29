@@ -277,7 +277,7 @@ class SnapshotSimulationEnvironment internal constructor(
 	}
 
 	override fun isSpaceEmpty(box: AABB): Boolean {
-		val query = Shapes.box(box)
+		val query = Shapes.create(box)
 		val shapes = ArrayList<VoxelShape>()
 		forEachCollisionShape(box) { pos, shape ->
 			shapes += shape.move(pos.x.toDouble(), pos.y.toDouble(), pos.z.toDouble())

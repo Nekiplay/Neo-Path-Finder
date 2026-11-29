@@ -11,7 +11,7 @@ import net.minecraft.world.level.LevelReader
 import java.util.concurrent.ConcurrentHashMap
 import java.util.function.Predicate
 
-class BlockQuery(val description: String, world: LevelReader?, private val predicate: Predicate<BlockInWorld>) {
+class BlockQuery(val description: String, world: LevelReader, private val predicate: Predicate<BlockInWorld>) {
 	private val probes = ThreadLocal.withInitial { Probe(world) }
 	private val states = ConcurrentHashMap<BlockState, Boolean>()
 	private val blocks = ConcurrentHashMap<Block, Boolean>()
@@ -25,7 +25,7 @@ class BlockQuery(val description: String, world: LevelReader?, private val predi
 		Identifier.tryParse(key)?.let { BuiltInRegistries.BLOCK.getOptional(it).orElse(null) }?.let(::mayMatch) ?: false
 	}
 
-	private inner class Probe(world: LevelReader?) : BlockInWorld(world, BlockPos.ZERO, false) {
+	private inner class Probe(world: LevelReader) : BlockInWorld(world, BlockPos.ZERO, false) {
 		private var probed: BlockState = Blocks.AIR.defaultBlockState()
 
 		override fun getState(): BlockState = probed

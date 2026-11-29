@@ -38,7 +38,7 @@ class BlockPhysicsTable private constructor(val hazards: HazardRules) {
 	private fun create(state: BlockState): Entry {
 		val sample = capture(state, EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
 		val shaped = state.block.hasDynamicShape() || state.hasOffsetFunction() && sample.collides || hazards.openDoors && BlockPhysicsCapture.toggles(state)
-		val water = state.fluidState.is(FluidTags.WATER)
+		val water = state.fluidState.`is`(FluidTags.WATER)
 		return Entry(if (shaped || water) null else intern(sample), flagsOf(sample), water && !shaped)
 	}
 
