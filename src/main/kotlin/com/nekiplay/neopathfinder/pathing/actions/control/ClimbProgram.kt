@@ -1,0 +1,61 @@
+package com.nekiplay.neopathfinder.pathing.actions.control
+
+import com.lambda.interaction.managers.rotating.Rotation
+import com.nekiplay.neopathfinder.pathing.actions.ControlProgram
+import com.nekiplay.neopathfinder.pathing.actions.ProgramContext
+import com.nekiplay.neopathfinder.pathing.actions.TrajectoryDecision
+import com.nekiplay.neopathfinder.pathing.core.alongEdge
+import com.nekiplay.neopathfinder.pathing.core.center
+import com.nekiplay.neopathfinder.pathing.physics.MovementSimulationInput
+import com.nekiplay.neopathfinder.pathing.physics.MovementSimulationState
+import com.nekiplay.neopathfinder.pathing.physics.Vanilla
+import kotlin.math.abs
+
+internal class ClimbProgram(private val decision: TrajectoryDecision.Climb, context: ProgramContext) : ControlProgram {
+	private val turning = context.constraints.turning
+	private val takeoff = context.body.stance.center()
+	private val aim = decision.step.center()
+	private val overLip = decision.holdForward && !decision.holdWhileClimbing && !decision.climbWithJump
+
+	override fun input(frame: Int, observed: MovementSimulationState): MovementSimulationInput {
+		val yawError = decision.yaw?.let { Rotation.wrap(it - observed.rotation.yaw) }
+		val aligned = yawError == null || abs(yawError) <= ALIGNMENT_DEGREES
+
+		val forward = if (observed.onGround) {
+			if (!aligned) {
+				0.0
+			} else if (overLip) {
+				val along = alongEdge(takeoff, aim, observed.position.x, observed.position.z)
+				val speed = observed.velocity.horizontalDistance()
+				when {
+					along + (speed + CREEP_TAP_SPEED) * GROUND_COAST_PER_SPEED < LIP_ALONG -> 1.0
+					speed > CREEP_REST_SPEED -> 0.0
+					else -> 1.0
+				}
+			} else if (decision.holdForward) 1.0 else 0.0
+		} else if (decision.holdWhileClimbing) {
+			1.0
+		} else if (overLip && observed.velocity.horizontalDistance() > DRIFT_REST_SPEED) {
+			-1.0
+		} else {
+			0.0
+		}
+
+		return MovementSimulationInput(
+			forward = forward,
+			jump = decision.climbWithJump,
+			rotation = decision.yaw?.let { turning.yawTo(observed, it) } ?: turning.turn(observed, observed.rotation),
+		)
+	}
+
+	private companion object {
+
+		const val CREEP_REST_SPEED = 0.03
+
+		const val LIP_ALONG = 0.5 + Vanilla.PLAYER_HALF_WIDTH.toDouble()
+
+		const val DRIFT_REST_SPEED = 0.02
+
+		const val ALIGNMENT_DEGREES = 25.0
+	}
+}

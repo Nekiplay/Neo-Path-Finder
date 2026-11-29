@@ -4,3 +4,4 @@ accessible field net/minecraft/world/entity/Entity yRotO F
 accessible field net/minecraft/world/entity/Entity xRotO F
 accessible field net/minecraft/client/KeyMapping key Lcom/mojang/blaze3d/platform/InputConstants$Key;
 accessible field net/minecraft/client/Minecraft player Lnet/minecraft/client/player/LocalPlayer;
+accessible field net/minecraft/client/player/ClientInput moveVector Lnet/minecraft/world/phys/Vec2;

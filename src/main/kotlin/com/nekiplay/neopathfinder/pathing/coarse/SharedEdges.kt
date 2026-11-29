@@ -1,0 +1,36 @@
+package com.nekiplay.neopathfinder.pathing.coarse
+
+import com.nekiplay.neopathfinder.pathing.core.CellBox
+import com.nekiplay.neopathfinder.pathing.core.Stance
+import com.nekiplay.neopathfinder.pathing.world.CoarseVoxelView
+
+class SharedEdges internal constructor(private val goals: List<Stance>) {
+	private val members = ArrayList<CoarsePlanner>()
+	private var cache: CoarseEdgeCache? = null
+
+	internal fun cache(view: CoarseVoxelView, moves: SimpleMoveLibrary): CoarseEdgeCache =
+		cache ?: CoarseEdgeCache(view.cursor(), moves, goals).also { cache = it }
+
+	internal fun join(planner: CoarsePlanner) {
+		members += planner
+	}
+
+	internal fun leave(planner: CoarsePlanner) {
+		members.remove(planner)
+	}
+
+	internal fun reset() {
+		members.clear()
+		cache = null
+	}
+
+	internal fun terrainChanged(changed: List<CellBox>, maxStances: Int, arrivalsOnly: Boolean) {
+		for (member in members) member.collectChanged(changed, arrivalsOnly)
+		cache?.invalidate(changed, arrivalsOnly)
+		for (member in members) member.afterChange(maxStances)
+	}
+
+	internal fun stancesInvalidated(stances: Iterable<Stance>, by: CoarsePlanner) {
+		for (member in members) if (member !== by) member.markForSync(stances)
+	}
+}

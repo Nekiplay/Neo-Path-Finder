@@ -15,8 +15,22 @@ public abstract class Logger {
 
     /** When true, debug logs are mirrored into chat. */
     public static volatile boolean debugMode = false;
+    /** When false, nothing is written to the player's chat; console/file logging continues. */
+    public static volatile boolean chatMessagesEnabled = true;
+
+    /** Enables or disables every chat message written through this logger. */
+    public static void setChatMessagesEnabled(boolean enabled) {
+        chatMessagesEnabled = enabled;
+    }
+
+    public static boolean isChatMessagesEnabled() {
+        return chatMessagesEnabled;
+    }
 
     public static void addMessage(String text) {
+        if (!chatMessagesEnabled) {
+            return;
+        }
         if (mc.player == null || mc.level == null) {
             NeoPathfinder.LOGGER.info("{}", ChatFormatting.stripFormatting(text));
         } else {

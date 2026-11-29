@@ -1,0 +1,64 @@
+package com.nekiplay.neopathfinder.pathing.actions.control
+
+import com.lambda.interaction.managers.rotating.Rotation
+import com.nekiplay.neopathfinder.pathing.actions.ControlProgram
+import com.nekiplay.neopathfinder.pathing.actions.LaunchTrigger
+import com.nekiplay.neopathfinder.pathing.core.HorizontalPoint
+import com.nekiplay.neopathfinder.pathing.core.alongEdge
+import com.nekiplay.neopathfinder.pathing.core.horizontalDistance
+import com.nekiplay.neopathfinder.pathing.launch.AirPlan
+import com.nekiplay.neopathfinder.pathing.physics.MovementSimulationInput
+import com.nekiplay.neopathfinder.pathing.physics.MovementSimulationState
+import com.nekiplay.neopathfinder.pathing.physics.Turning
+import kotlin.math.abs
+
+private const val EASE_TURN_DEGREES = 50.0
+
+private const val VIA_RELEASE_LEAD = 0.45
+
+internal class SegmentFollowerProgram(
+	nodes: List<HorizontalPoint>,
+	private val sprint: Boolean,
+	private val lookAheadNodes: Int,
+	private val launch: LaunchTrigger?,
+	private val turning: Turning,
+	private val easeTurns: Boolean = false,
+	private val holdTicks: Int = Int.MAX_VALUE,
+	private val airPlan: AirPlan? = null,
+	private val holdJumpInFlight: Boolean = false,
+	private var via: HorizontalPoint? = null,
+) : ControlProgram {
+	private var airborneTicks = 0
+	private val pursuit = PursuitTracker(nodes)
+	private val origin = nodes.first()
+
+	override fun input(frame: Int, observed: MovementSimulationState): MovementSimulationInput {
+		pursuit.advance(observed)
+		val jump = launch?.press(observed) == true
+		via = via?.takeIf { alongEdge(origin, it, observed.position.x, observed.position.z) < horizontalDistance(origin, it) - VIA_RELEASE_LEAD }
+
+		val desiredYaw = yawTowards(via ?: pursuit.target(lookAheadNodes), observed)
+		val yawError = Rotation.wrap(desiredYaw - observed.rotation.yaw)
+		val rotation = turning.yawTo(observed, desiredYaw)
+
+		val flying = jump || (launch?.hasFired == true && !observed.onGround)
+		val jumpKey = jump || (holdJumpInFlight && flying)
+		if (flying) airborneTicks++ else airborneTicks = 0
+		val coasting = flying && airborneTicks > holdTicks
+
+		val steered = if (via == null && flying && !observed.onGround) airPlan?.steer(observed, rotation.yaw, airborneTicks) else null
+
+		return MovementSimulationInput(
+			forward = when {
+				steered != null -> steered.forward
+				coasting -> 0.0
+				easeTurns && abs(yawError) > EASE_TURN_DEGREES -> 0.0
+				else -> 1.0
+			},
+			strafe = steered?.strafe ?: 0.0,
+			sprint = sprint,
+			jump = jumpKey,
+			rotation = rotation,
+		)
+	}
+}

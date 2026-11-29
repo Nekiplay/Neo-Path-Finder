@@ -1,16 +1,30 @@
 package com.nekiplay.neopathfinder.api;
 
-import com.nekiplay.neopathfinder.pathfinder.PathExecutor;
-import com.nekiplay.neopathfinder.pathfinder.PathManager;
-import com.nekiplay.neopathfinder.pathfinder.calculate.PathfindingTelemetry;
+import com.lambda.config.automation.AutomationConfig;
+import com.lambda.config.blocks.DefaultPathingConfig;
+import com.lambda.config.blocks.DefaultPathingRenderConfig;
+import com.lambda.config.blocks.PathingConfig;
+import com.lambda.config.blocks.RotationConfig;
+import com.lambda.context.Automated;
+import com.nekiplay.neopathfinder.pathing.actions.MotionConstraints;
+import com.nekiplay.neopathfinder.pathing.api.PathingService;
+import com.nekiplay.neopathfinder.pathing.core.ArrivalMode;
+import com.nekiplay.neopathfinder.pathing.core.Stance;
+import com.nekiplay.neopathfinder.pathing.search.PublishedPath;
+import com.nekiplay.neopathfinder.pathing.session.PathingRequest;
+import com.nekiplay.neopathfinder.pathing.session.PathingSession;
+import com.nekiplay.neopathfinder.pathing.session.Telemetry;
+import com.nekiplay.neopathfinder.pathing.world.snapshot.HazardRules;
+import com.nekiplay.neopathfinder.util.Logger;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Public static API for the NeoPathfinder pathfinder.
+ * Public static API for the ported Lambda pathing engine ({@code pathing} package).
  * <p>
  * Typical usage:
  * <pre>{@code
@@ -22,10 +36,25 @@ import java.util.List;
  * <pre>{@code
  * PathAPI.goTo(new BlockPos(100, 70, -20));
  * }</pre>
- * All methods are static and thread-safe: calls from worker threads are re-scheduled
- * onto the client thread.
+ * All mutating methods are static and thread-safe: calls from worker threads are
+ * re-scheduled onto the client thread.
+ * <p>
+ * Completion callbacks ({@link #onFinish(Runnable)} / {@link #onFail(Runnable)}) are
+ * polled from a client tick hook ({@link PathApiTicker}) and always run on the client
+ * thread. A deliberate {@link #stop()} does not fire either callback.
  */
 public final class PathAPI {
+
+    private static final List<BlockPos> WAYPOINTS = new CopyOnWriteArrayList<>();
+
+    private static volatile boolean sprintAllowed = true;
+    private static volatile Runnable finishCallback;
+    private static volatile Runnable failCallback;
+    private static volatile boolean awaitingResult;
+
+    static {
+        PathApiTicker.register();
+    }
 
     private PathAPI() {
     }
@@ -42,167 +71,209 @@ public final class PathAPI {
             return;
         }
         onClient(() -> {
-            PathManager manager = PathManager.getInstance();
-            if (manager.isRunning()) {
-                manager.stop("Retargeting");
-            }
-            manager.clearQueue();
-            manager.queue(pos);
-            manager.start();
+            stopInternal();
+            WAYPOINTS.clear();
+            WAYPOINTS.add(pos.immutable());
+            startInternal();
         });
     }
 
-    /**
-     * Stops any running path, clears the waypoint queue and walks to the given coordinates.
-     */
     public static void goTo(int x, int y, int z) {
         goTo(new BlockPos(x, y, z));
     }
 
     /**
-     * Appends a waypoint to the end of the current queue.
-     * The pathfinder chains segments: each new point starts where the previous one ends.
+     * Queues a waypoint. Call {@link #start()} to walk through the queue in order.
      */
     public static void addWaypoint(BlockPos pos) {
-        if (pos == null) {
-            return;
+        if (pos != null) {
+            WAYPOINTS.add(pos.immutable());
         }
-        onClient(() -> PathManager.getInstance().queue(pos));
     }
 
-    /**
-     * Appends a waypoint to the end of the current queue.
-     */
     public static void addWaypoint(int x, int y, int z) {
         addWaypoint(new BlockPos(x, y, z));
     }
 
     /**
-     * Starts executing the queued waypoints. No-op with an error message when the queue is empty.
+     * Starts walking through the queued waypoints. No-op when the queue is empty.
      */
     public static void start() {
-        onClient(() -> PathManager.getInstance().start());
+        onClient(PathAPI::startInternal);
     }
 
     /**
-     * Stops pathfollowing and clears the queue.
+     * Cancels the running path and any block find / entity follow. Keeps the queue.
      */
     public static void stop() {
-        onClient(() -> PathManager.getInstance().stop("Stopped by API"));
+        stop("Stopped");
     }
 
     /**
-     * Stops pathfollowing and clears the queue with an explicit reason.
+     * Cancels the running path. The reason is logged; the engine has no reason channel.
      */
     public static void stop(String reason) {
-        onClient(() -> PathManager.getInstance().stop(reason));
+        onClient(() -> {
+            stopInternal();
+            if (reason != null && !reason.isEmpty()) {
+                Logger.sendMessage("[Path] " + reason);
+            }
+        });
     }
 
     /**
-     * Clears queued waypoints without stopping the current segment.
+     * Clears the waypoint queue. Does not stop a running path.
      */
     public static void clearWaypoints() {
-        onClient(() -> PathManager.getInstance().clearQueue());
+        WAYPOINTS.clear();
     }
 
     /* ------------------------------------------------------------------ */
     /* State                                                               */
     /* ------------------------------------------------------------------ */
 
+    /** True while the engine owns a session (planning, rehearsing or executing). */
     public static boolean isRunning() {
-        return PathManager.getInstance().isRunning();
+        return PathingService.INSTANCE.isRouting();
     }
 
+    /** True only while the certified tape is being executed frame by frame. */
     public static boolean isPathing() {
-        return PathExecutor.getInstance().isEnabled();
+        return PathingService.INSTANCE.getStatus() instanceof PathingSession.State.Executing;
     }
 
     public static boolean hasWaypoints() {
-        return !getWaypoints().isEmpty();
+        return !WAYPOINTS.isEmpty();
     }
 
-    /**
-     * @return queued destination points, in traversal order.
-     */
+    /** Snapshot of the queued waypoints, in walking order. */
     public static List<BlockPos> getWaypoints() {
-        return new ArrayList<>(PathManager.getInstance().getQueuedTargets());
+        return new ArrayList<>(WAYPOINTS);
+    }
+
+    /** Current engine state (Idle / Settling / Planning / Rehearsing / Aligning / Executing / Complete / Failed). */
+    public static PathingSession.State getState() {
+        return PathingService.INSTANCE.getStatus();
     }
 
     /**
-     * @return the block the executor is currently walking toward, or {@code null}.
+     * The goal of the published path, or the last queued waypoint while planning,
+     * or {@code null} when nothing is targeted.
      */
     public static BlockPos getCurrentTarget() {
-        PathExecutor executor = PathExecutor.getInstance();
-        return executor.getCurrentPath() == null ? null : executor.getCurrentPath().getEnd();
+        PublishedPath published = PathingService.INSTANCE.getTelemetry().getPublished();
+        if (published != null) {
+            return stanceToPos(published.getFinalGoal());
+        }
+        List<BlockPos> queue = getWaypoints();
+        return queue.isEmpty() ? null : queue.get(queue.size() - 1);
     }
 
-    /**
-     * @return the block the executor last reached, or {@code null}.
-     */
+    /** The player's current feet block position, or {@code null} when not in a world. */
     public static BlockPos getCurrentPosition() {
-        PathExecutor executor = PathExecutor.getInstance();
-        return executor.getCurrentPath() == null ? null : executor.getCurrentPath().getStart();
+        var player = Minecraft.getInstance().player;
+        return player == null ? null : BlockPos.containing(player.position());
     }
 
-    public static PathfindingTelemetry getLastTelemetry() {
-        return PathManager.getInstance().getLastTelemetry();
+    /** Live walk telemetry of the new engine (published path, deviation, recoveries, trail, ...). */
+    public static Telemetry getTelemetry() {
+        return PathingService.INSTANCE.getTelemetry();
+    }
+
+    /** Status line of a running block find / entity follow, empty when none. */
+    public static String getFindStatus() {
+        return PathingService.INSTANCE.getFindStatus();
     }
 
     /* ------------------------------------------------------------------ */
-    /* Behaviour                                                           */
+    /* Configuration                                                       */
     /* ------------------------------------------------------------------ */
 
     /**
-     * Allows or forbids sprinting while following the path.
+     * Allows or forbids sprinting. Takes effect on the next {@link #start()} /
+     * {@link #goTo(BlockPos)}; a running session keeps its submitted config.
      */
     public static void setSprintAllowed(boolean allowed) {
-        PathExecutor.getInstance().setAllowSprint(allowed);
+        sprintAllowed = allowed;
     }
 
-    /**
-     * Rotation easing profile used while turning toward the next path node.
-     *
-     * @param fixed          use a constant rotation time instead of distance-based easing
-     * @param fixedTimeMs    rotation time when {@code fixed} is true
-     * @param distanceFactor distance multiplier for the adaptive rotation time
-     */
-    public static void setRotationProfile(boolean fixed, long fixedTimeMs, float distanceFactor) {
-        PathExecutor executor = PathExecutor.getInstance();
-        executor.setUseFixedRotation(fixed);
-        executor.setFixedRotationTime(fixedTimeMs);
-        executor.setRotationDistanceMultiplier(distanceFactor);
-    }
-
-    /**
-     * Upper bound on A* loop passes per search. Raise it for very long routes; a search that
-     * hits the limit fails with the reason "max_iterations".
-     */
-    public static void setSearchLimit(int iterations) {
-        if (iterations > 0) {
-            com.nekiplay.neopathfinder.pathfinder.calculate.path.AStarPathFinder.setMaxIterations(iterations);
-        }
-    }
-
-    /** Current A* loop-pass limit. */
-    public static int getSearchLimit() {
-        return com.nekiplay.neopathfinder.pathfinder.calculate.path.AStarPathFinder.getMaxIterations();
-    }
-
-    /**
-     * Called once when the queued path completes successfully.
-     */
-    public static void onFinish(Runnable callback) {
-        PathManager.getInstance().onFinish(callback);
-    }
-
-    /**
-     * Called once when the queued path fails (no path, stuck, timeout).
-     */
-    public static void onFail(Runnable callback) {
-        PathManager.getInstance().onFail(callback);
+    public static boolean isSprintAllowed() {
+        return sprintAllowed;
     }
 
     /* ------------------------------------------------------------------ */
+    /* Callbacks                                                           */
+    /* ------------------------------------------------------------------ */
+
+    /** Runs on the client thread when the walk completes. Replaces any previous callback. */
+    public static void onFinish(Runnable callback) {
+        finishCallback = callback;
+    }
+
+    /** Runs on the client thread when the walk fails. Replaces any previous callback. */
+    public static void onFail(Runnable callback) {
+        failCallback = callback;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Internals                                                           */
+    /* ------------------------------------------------------------------ */
+
+    private static void stopInternal() {
+        awaitingResult = false;
+        PathingService.INSTANCE.cancel();
+    }
+
+    private static void startInternal() {
+        if (WAYPOINTS.isEmpty()) {
+            return;
+        }
+        List<Stance> stances = new ArrayList<>(WAYPOINTS.size());
+        for (BlockPos pos : WAYPOINTS) {
+            stances.add(new Stance(pos.getX(), pos.getY(), pos.getZ()));
+        }
+        PathingRequest request = PathingService.INSTANCE.route(automation(), stances);
+        awaitingResult = request != null;
+    }
+
+    private static Automated automation() {
+        return new AutomationConfig(
+                "PathAPI",
+                new ApiPathingConfig(),
+                DefaultPathingRenderConfig.INSTANCE,
+                RotationConfig.Instant.INSTANCE);
+    }
+
+    private static BlockPos stanceToPos(Stance stance) {
+        return new BlockPos(stance.getX(), stance.getY(), stance.getZ());
+    }
+
+    /** Called from {@link PathApiTicker} on the client thread every tick. */
+    static void pollCompletion() {
+        if (!awaitingResult || PathingService.INSTANCE.isRouting()) {
+            return;
+        }
+        awaitingResult = false;
+        PathingSession.State state = PathingService.INSTANCE.getStatus();
+        if (state instanceof PathingSession.State.Complete) {
+            runCallback(finishCallback);
+        } else if (state instanceof PathingSession.State.Failed failed) {
+            Logger.sendWarning("[Path] Failed: " + failed.getReason());
+            runCallback(failCallback);
+        }
+        // Idle after an external cancel: no callback.
+    }
+
+    private static void runCallback(Runnable callback) {
+        if (callback == null) {
+            return;
+        }
+        try {
+            callback.run();
+        } catch (Throwable t) {
+            Logger.sendError("[Path] Callback threw: " + t);
+        }
+    }
 
     private static void onClient(Runnable action) {
         Minecraft mc = Minecraft.getInstance();
@@ -210,6 +281,58 @@ public final class PathAPI {
             action.run();
         } else {
             mc.execute(action);
+        }
+    }
+
+    /**
+     * Delegates every setting to {@link DefaultPathingConfig} except sprinting,
+     * which follows {@link PathAPI#setSprintAllowed(boolean)}.
+     */
+    private static final class ApiPathingConfig implements PathingConfig {
+
+        private final PathingConfig base = DefaultPathingConfig.INSTANCE;
+
+        @Override public boolean getAllowSprint() { return sprintAllowed; }
+        @Override public boolean getSaveFood() { return base.getSaveFood(); }
+        @Override public boolean getAllowClimbing() { return base.getAllowClimbing(); }
+        @Override public boolean getAllowSwimming() { return base.getAllowSwimming(); }
+        @Override public boolean getAllowDiving() { return base.getAllowDiving(); }
+        @Override public double getDiveSeconds() { return base.getDiveSeconds(); }
+        @Override public boolean getUnlimitedAir() { return base.getUnlimitedAir(); }
+        @Override public int getMaxJumpSpan() { return base.getMaxJumpSpan(); }
+        @Override public boolean getAllowNeoJumps() { return base.getAllowNeoJumps(); }
+        @Override public boolean getAllowSlimeBounces() { return base.getAllowSlimeBounces(); }
+        @Override public int getMaxBounceDrop() { return base.getMaxBounceDrop(); }
+        @Override public boolean getOpenDoors() { return base.getOpenDoors(); }
+        @Override public boolean getCloseDoors() { return base.getCloseDoors(); }
+        @Override public boolean getAvoidFire() { return base.getAvoidFire(); }
+        @Override public boolean getAvoidCacti() { return base.getAvoidCacti(); }
+        @Override public boolean getSneakOnMagma() { return base.getSneakOnMagma(); }
+        @Override public boolean getAvoidLavaEdges() { return base.getAvoidLavaEdges(); }
+        @Override public boolean getAvoidMobs() { return base.getAvoidMobs(); }
+        @Override public boolean getIgnoreFallDamage() { return base.getIgnoreFallDamage(); }
+        @Override public double getFallDamageLimit() { return base.getFallDamageLimit(); }
+        @Override public double getGoalRadius() { return base.getGoalRadius(); }
+        @Override public boolean getTouchArrival() { return base.getTouchArrival(); }
+        @Override public double getTouchRestRadius() { return base.getTouchRestRadius(); }
+        @Override public ArrivalMode getWaypointArrival() { return base.getWaypointArrival(); }
+        @Override public double getFrontierTicksPerBlock() { return base.getFrontierTicksPerBlock(); }
+        @Override public int getHorizonRunwayFrames() { return base.getHorizonRunwayFrames(); }
+        @Override public int getHorizonCommitFrames() { return base.getHorizonCommitFrames(); }
+        @Override public int getCoarseExpansionBudget() { return base.getCoarseExpansionBudget(); }
+        @Override public int getWindowExpansionBudget() { return base.getWindowExpansionBudget(); }
+        @Override public int getBootstrapDelayMillis() { return base.getBootstrapDelayMillis(); }
+        @Override public int getPlannerThreads() { return base.getPlannerThreads(); }
+        @Override public boolean getUseBaritoneCache() { return base.getUseBaritoneCache(); }
+        @Override public int getSearchDistance() { return base.getSearchDistance(); }
+        @Override public boolean getDumpFailedPlans() { return base.getDumpFailedPlans(); }
+        @Override public boolean getDumpAllPlans() { return base.getDumpAllPlans(); }
+        @Override public boolean getLiveImprover() { return base.getLiveImprover(); }
+        @Override public int getMaxFrames() { return MotionConstraints.DEFAULT_MAX_FRAMES; }
+
+        @Override
+        public HazardRules getHazards() {
+            return new HazardRules(getAvoidFire(), getAvoidCacti(), getSneakOnMagma(), getOpenDoors());
         }
     }
 }

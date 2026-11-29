@@ -1,26 +1,38 @@
 package com.nekiplay.neopathfinder.command;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.DoubleArgumentType;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.arguments.ArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
 import com.nekiplay.neopathfinder.api.PathAPI;
-import com.nekiplay.neopathfinder.pathfinder.calculate.PathfindingTelemetry;
+import com.nekiplay.neopathfinder.pathing.api.PathingService;
+import com.nekiplay.neopathfinder.pathing.search.PublishedPath;
+import com.nekiplay.neopathfinder.pathing.session.PathingSession;
+import com.nekiplay.neopathfinder.pathing.session.Telemetry;
 import com.nekiplay.neopathfinder.util.Logger;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument;
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
 
 /**
- * {@code /path x y z} — walk to the given coordinates.
+ * {@code /path x y z} — walk to the given coordinates (relative {@code ~} / {@code ~n} supported).
  * Waypoint mode: {@code /path add x y z} … then {@code /path start} walks through them in order.
- * Also exposes {@code /path stop}, {@code /path clear}, {@code /path list}, {@code /path stats}.
+ * Also exposes {@code /path goto}, {@code /path stop|cancel}, {@code /path clear},
+ * {@code /path list}, {@code /path stats} and {@code /path find <block>}.
  */
 public final class PathCommand {
 
@@ -31,11 +43,17 @@ public final class PathCommand {
         LiteralArgumentBuilder<FabricClientCommandSource> root = literal("path")
                 .executes(context -> {
                     BlockPos current = PathAPI.getCurrentTarget();
-                    Logger.sendMessage("[Path] running=" + PathAPI.isRunning()
+                    Logger.sendMessage("[Path] " + describeState(PathAPI.getState())
                             + ", queued=" + PathAPI.getWaypoints().size()
-                            + (current == null ? "" : ", target=" + current.getX() + " " + current.getY() + " " + current.getZ()));
+                            + (current == null ? "" : ", target=" + format(current)));
+                    String findStatus = PathAPI.getFindStatus();
+                    if (findStatus != null && !findStatus.isEmpty()) {
+                        Logger.sendMessage("[Path] find: " + findStatus);
+                    }
                     return 1;
                 })
+                .then(coordinates("goto", PathCommand::executeGoTo))
+                .then(coordinates("add", PathCommand::executeAdd))
                 .then(literal("start").executes(context -> {
                     int queued = PathAPI.getWaypoints().size();
                     if (queued == 0) {
@@ -48,7 +66,10 @@ public final class PathCommand {
                 }))
                 .then(literal("stop").executes(context -> {
                     PathAPI.stop("Stopped by command");
-                    Logger.sendMessage("[Path] Stopped.");
+                    return 1;
+                }))
+                .then(literal("cancel").executes(context -> {
+                    PathAPI.stop("Cancelled by command");
                     return 1;
                 }))
                 .then(literal("clear").executes(context -> {
@@ -62,62 +83,175 @@ public final class PathCommand {
                         Logger.sendMessage("[Path] Queue is empty.");
                         return 1;
                     }
-                    Logger.sendMessage("[Path] Queue (" + waypoints.size() + "):");
+                    StringBuilder line = new StringBuilder("[Path] " + waypoints.size() + " waypoint(s):");
                     for (int i = 0; i < waypoints.size(); i++) {
-                        BlockPos pos = waypoints.get(i);
-                        Logger.sendMessage("  " + (i + 1) + ". " + pos.getX() + " " + pos.getY() + " " + pos.getZ());
+                        line.append(' ').append(i + 1).append(')').append(format(waypoints.get(i)));
                     }
+                    Logger.sendMessage(line.toString());
                     return 1;
                 }))
                 .then(literal("stats").executes(context -> {
-                    PathfindingTelemetry telemetry = PathAPI.getLastTelemetry();
-                    if (telemetry == null) {
-                        Logger.sendWarning("[Path] No telemetry recorded yet.");
-                        return 1;
-                    }
-                    Logger.sendMessage(String.format(Locale.ROOT,
-                            "[Path] success=%s reason=%s search_ms=%.2f smoothing_ms=%.2f expanded=%d iterations=%d length=%d",
-                            telemetry.success(),
-                            telemetry.failureReason().isEmpty() ? "-" : telemetry.failureReason(),
-                            telemetry.searchMs(),
-                            telemetry.smoothingMs(),
-                            telemetry.expandedNodes(),
-                            telemetry.iterations(),
-                            telemetry.smoothedPathLength()));
+                    printStats();
                     return 1;
                 }))
-                .then(literal("add").then(coordinates((x, y, z) -> {
-                    PathAPI.addWaypoint(x, y, z);
-                    Logger.sendMessage("[Path] Waypoint added: " + x + " " + y + " " + z);
-                })))
-                .then(literal("goto").then(coordinates((x, y, z) -> {
-                    PathAPI.goTo(x, y, z);
-                    Logger.sendMessage("[Path] Going to " + x + " " + y + " " + z);
-                })))
-                // bare form: /path x y z
-                .then(coordinates((x, y, z) -> {
-                    PathAPI.goTo(x, y, z);
-                    Logger.sendMessage("[Path] Going to " + x + " " + y + " " + z);
-                }));
+                .then(literal("find").then(argument("block", StringArgumentType.greedyString())
+                        .executes(PathCommand::executeFind)))
+                // Bare "/path x y z" — same as goto.
+                .then(coordinates(null, PathCommand::executeGoTo));
 
         dispatcher.register(root);
     }
 
-    private static ArgumentBuilder<FabricClientCommandSource, ?> coordinates(TargetConsumer consumer) {
-        return argument("x", DoubleArgumentType.doubleArg())
-                .then(argument("y", DoubleArgumentType.doubleArg())
-                        .then(argument("z", DoubleArgumentType.doubleArg())
-                                .executes(context -> {
-                                    int x = Mth.floor(DoubleArgumentType.getDouble(context, "x"));
-                                    int y = Mth.floor(DoubleArgumentType.getDouble(context, "y"));
-                                    int z = Mth.floor(DoubleArgumentType.getDouble(context, "z"));
-                                    consumer.accept(x, y, z);
-                                    return 1;
-                                })));
+    /* ------------------------------------------------------------------ */
+    /* Coordinate arguments                                                */
+    /* ------------------------------------------------------------------ */
+
+    private interface CoordinateAction {
+        int run(CommandContext<FabricClientCommandSource> context, BlockPos pos);
     }
 
-    @FunctionalInterface
-    private interface TargetConsumer {
-        void accept(int x, int y, int z);
+    /** Reads one whitespace-delimited token; unlike word() it accepts {@code ~} relatives. */
+    private static final ArgumentType<String> COORD = new ArgumentType<>() {
+        @Override
+        public String parse(StringReader reader) {
+            int start = reader.getCursor();
+            while (reader.canRead() && reader.peek() != ' ') {
+                reader.skip();
+            }
+            return reader.getString().substring(start, reader.getCursor());
+        }
+    };
+
+    /**
+     * Builds {@code <name> x y z} (or bare {@code x y z} when name is null).
+     * Coordinates are words so {@code ~} and {@code ~n} relatives work client-side.
+     */
+    private static ArgumentBuilder<FabricClientCommandSource, ?> coordinates(String name, CoordinateAction action) {
+        ArgumentBuilder<FabricClientCommandSource, ?> z = argument("z", COORD)
+                .executes(context -> {
+                    BlockPos pos = parsePos(context);
+                    return pos == null ? 0 : action.run(context, pos);
+                });
+        ArgumentBuilder<FabricClientCommandSource, ?> y = argument("y", COORD).then(z);
+        ArgumentBuilder<FabricClientCommandSource, ?> x = argument("x", COORD).then(y);
+        return name == null ? x : literal(name).then(x);
+    }
+
+    private static BlockPos parsePos(CommandContext<FabricClientCommandSource> context) {
+        Vec3 origin = context.getSource().getPlayer().position();
+        try {
+            int x = parseCoord(StringArgumentType.getString(context, "x"), origin.x);
+            int y = parseCoord(StringArgumentType.getString(context, "y"), origin.y);
+            int z = parseCoord(StringArgumentType.getString(context, "z"), origin.z);
+            return new BlockPos(x, y, z);
+        } catch (NumberFormatException e) {
+            Logger.sendError("[Path] Bad coordinates. Use integers or relatives like ~ ~1 ~-3.");
+            return null;
+        }
+    }
+
+    /** {@code ~} = origin, {@code ~n} = origin + n, otherwise an absolute value. */
+    private static int parseCoord(String token, double origin) {
+        if (token.equals("~")) {
+            return Mth.floor(origin);
+        }
+        if (token.startsWith("~")) {
+            return Mth.floor(origin + Double.parseDouble(token.substring(1)));
+        }
+        return Mth.floor(Double.parseDouble(token));
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Actions                                                             */
+    /* ------------------------------------------------------------------ */
+
+    private static int executeGoTo(CommandContext<FabricClientCommandSource> context, BlockPos pos) {
+        PathAPI.goTo(pos);
+        Logger.sendMessage("[Path] Going to " + format(pos) + ".");
+        return 1;
+    }
+
+    private static int executeAdd(CommandContext<FabricClientCommandSource> context, BlockPos pos) {
+        PathAPI.addWaypoint(pos);
+        Logger.sendMessage("[Path] Queued " + format(pos) + " (" + PathAPI.getWaypoints().size() + " total). Use /path start.");
+        return 1;
+    }
+
+    private static int executeFind(CommandContext<FabricClientCommandSource> context) {
+        String name = StringArgumentType.getString(context, "block").trim();
+        Identifier id = Identifier.tryParse(name);
+        if (id == null) {
+            Logger.sendError("[Path] Invalid block id: " + name);
+            return 0;
+        }
+        Optional<Block> found = BuiltInRegistries.BLOCK.getOptional(id);
+        if (found.isEmpty()) {
+            Logger.sendError("[Path] Unknown block: " + id);
+            return 0;
+        }
+        Block block = found.get();
+        PathingService.INSTANCE.find(id.toString(), biw -> biw.getState().is(block), false);
+        Logger.sendMessage("[Path] Searching for " + id + ". /path stop cancels; /path shows progress.");
+        return 1;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Formatting                                                          */
+    /* ------------------------------------------------------------------ */
+
+    private static void printStats() {
+        Telemetry telemetry = PathAPI.getTelemetry();
+        Logger.sendMessage("[Path] " + describeState(PathAPI.getState())
+                + String.format(Locale.ROOT,
+                " | leg=%d queued=%d dev=%.3f adopted=%d recoveries=%d rejected=%d",
+                telemetry.getLeg(), telemetry.getQueuedWaypoints(), telemetry.getMaxDeviation(),
+                telemetry.getAdopted(), telemetry.getRecoveries(), telemetry.getRejectedImprovements()));
+        Logger.sendMessage(String.format(Locale.ROOT,
+                "[Path] holds=%d repairs=%d pushes=%d restarts=%d trail=%d cadence=%s",
+                telemetry.getHolds(), telemetry.getRepairs(), telemetry.getPushes(),
+                telemetry.getSessionRestarts(), telemetry.getTrail().size(), telemetry.getCadence()));
+        PublishedPath published = telemetry.getPublished();
+        if (published != null) {
+            Logger.sendMessage(String.format(Locale.ROOT,
+                    "[Path] plan: frames=%d partial=%s goal=%s attempts=%d planMillis=%d lowerBound=%.1f excess=%.2f",
+                    published.getPlan().getTape().getFrameCount(), published.getPartial(),
+                    format(new BlockPos(published.getFinalGoal().getX(), published.getFinalGoal().getY(), published.getFinalGoal().getZ())),
+                    published.getAttempts(), published.getPlanMillis(),
+                    published.getRoute().getLowerBoundTicks(), published.getExcessRatio()));
+        }
+    }
+
+    private static String describeState(PathingSession.State state) {
+        if (state instanceof PathingSession.State.Idle) {
+            return "idle";
+        }
+        if (state instanceof PathingSession.State.Settling settling) {
+            return "settling " + settling.getGoal();
+        }
+        if (state instanceof PathingSession.State.Planning planning) {
+            return "planning " + planning.getGoal();
+        }
+        if (state instanceof PathingSession.State.Rehearsing rehearsing) {
+            return "rehearsing " + rehearsing.getGoal()
+                    + " (improvements=" + rehearsing.getImprovements()
+                    + (rehearsing.getFinished() ? ", finished" : "") + ")";
+        }
+        if (state instanceof PathingSession.State.Aligning aligning) {
+            return String.format(Locale.ROOT, "aligning leg=%d yawError=%.1f", aligning.getLeg(), aligning.getYawError());
+        }
+        if (state instanceof PathingSession.State.Executing executing) {
+            return "executing frame " + executing.getFrame() + "/" + executing.getFrames() + " leg=" + executing.getLeg();
+        }
+        if (state instanceof PathingSession.State.Complete complete) {
+            return "complete (" + complete.getFrames() + " frames, " + complete.getLegs() + " legs)";
+        }
+        if (state instanceof PathingSession.State.Failed failed) {
+            return "failed: " + failed.getReason();
+        }
+        return state.toString();
+    }
+
+    private static String format(BlockPos pos) {
+        return pos.getX() + " " + pos.getY() + " " + pos.getZ();
     }
 }

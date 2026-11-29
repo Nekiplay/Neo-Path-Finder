@@ -1,0 +1,187 @@
+package com.nekiplay.neopathfinder.pathing.coarse
+
+import com.nekiplay.neopathfinder.pathing.actions.CoarseEdge
+import com.nekiplay.neopathfinder.pathing.actions.MeasuredMotion
+import com.nekiplay.neopathfinder.pathing.actions.MotionTemplate
+import com.nekiplay.neopathfinder.pathing.core.MovementId
+import com.nekiplay.neopathfinder.pathing.graph.EdgeList
+import com.nekiplay.neopathfinder.pathing.graph.EdgeRelevance
+import com.nekiplay.neopathfinder.pathing.world.CoarseVoxelView
+import com.nekiplay.neopathfinder.pathing.world.Medium
+import it.unimi.dsi.fastutil.doubles.DoubleArrayList
+import it.unimi.dsi.fastutil.ints.IntArrayList
+import java.util.function.LongPredicate
+import java.util.function.LongToDoubleFunction
+
+enum class SpeedClass {
+	STOPPED, MOVING;
+
+	companion object {
+
+		private const val MOVING_THRESHOLD_BLOCKS_PER_TICK = 0.15
+
+		fun of(speed: Double): SpeedClass =
+			if (speed >= MOVING_THRESHOLD_BLOCKS_PER_TICK) MOVING else STOPPED
+	}
+}
+
+internal class MomentumRules(templates: List<MotionTemplate>) {
+
+	private val departsStoppedOnly = BooleanArray(templates.size) { templates[it].movement in STOPPED_DEPARTURES }
+
+	private val departsMovingOnly = BooleanArray(templates.size) { templates[it].momentumOnly }
+
+	private val standingDepartures = PendingFilter { template -> !departsMovingOnly[template.id.value] }
+
+	private val arrival = Array(templates.size) { if (templates[it].movement in STOPPED_ARRIVALS) SpeedClass.STOPPED else SpeedClass.MOVING }
+
+	private val sharesNeighbor = templates.groupBy { listOf(it.dx, it.dy, it.dz, arrival[it.id.value].ordinal) }.values
+		.filter { it.size > 1 }.flatten().let { shared -> BooleanArray(templates.size).also { flags -> shared.forEach { flags[it.id.value] = true } } }
+
+	private val searchCaps = HeuristicCaps.of(templates)
+
+	private val groundCaps = HeuristicCaps.of(templates.filter { it.bounceDrop == null })
+
+	private val deferred = IntArrayList()
+
+	private val deferredBounds = DoubleArrayList()
+
+	fun heuristic(from: Long, to: Long, grounded: Boolean): Double = (if (grounded) groundCaps else searchCaps).estimate(
+		PackedStance.unpackX(to) - PackedStance.unpackX(from),
+		PackedStance.unpackY(to) - PackedStance.unpackY(from),
+		PackedStance.unpackZ(to) - PackedStance.unpackZ(from),
+	)
+
+	private fun stoppedCost(template: Int, ticks: Double): Double =
+		if (departsStoppedOnly[template]) ticks else ticks + MeasuredMotion.startupLossTicks
+
+	fun successors(edges: CoarseEdgeCache, node: Long, out: EdgeList, settledOnly: Boolean = false, value: LongToDoubleFunction? = null) {
+		val speed = PackedStance.speed(node)
+		if (speed == SpeedClass.MOVING) {
+			out.add(PackedStance.withSpeed(node, SpeedClass.STOPPED), MeasuredMotion.stopTicks)
+		}
+		val x = PackedStance.unpackX(node)
+		val y = PackedStance.unpackY(node)
+		val z = PackedStance.unpackZ(node)
+		val slowdown = edges.floorSlowdown(x, y, z)
+		val visitor = EdgeVisitor { template, ticks, standingStart ->
+			val id = template.id.value
+			if (speed == SpeedClass.MOVING && departsStoppedOnly[id]) return@EdgeVisitor
+			if (speed == SpeedClass.STOPPED && !standingStart) return@EdgeVisitor
+			val cost = when (speed) {
+				SpeedClass.MOVING -> ticks * slowdown
+				SpeedClass.STOPPED -> stoppedCost(id, ticks * slowdown)
+			}
+			val target = PackedStance.pack(x + template.dx, y + template.dy, z + template.dz, arrival[id])
+			if (sharesNeighbor[id]) out.addMin(target, cost) else out.append(target, cost)
+		}
+		if (settledOnly) return edges.forEachSettledEdgeFrom(node, visitor)
+		deferred.clear()
+		deferredBounds.clear()
+		val wanted = value?.let { values ->
+			PendingFilter { template ->
+				val id = template.id.value
+				if (speed == SpeedClass.MOVING && departsStoppedOnly[id]) return@PendingFilter false
+				if (speed == SpeedClass.STOPPED && departsMovingOnly[id]) return@PendingFilter false
+				val target = values.applyAsDouble(PackedStance.pack(x + template.dx, y + template.dy, z + template.dz, arrival[id]))
+				if (target < Double.POSITIVE_INFINITY) {
+					val ticks = template.minimumTicks * slowdown
+					deferred.add(id)
+					deferredBounds.add(target + if (speed == SpeedClass.STOPPED) stoppedCost(id, ticks) else ticks)
+				}
+				false
+			}
+		}
+		edges.forEachEdgeFrom(node, wanted ?: if (speed == SpeedClass.STOPPED) standingDepartures else null, visitor)
+		edges.forEachFallFrom(node) { _, fall ->
+			if (speed == SpeedClass.STOPPED && !fall.standingStart) return@forEachFallFrom
+			val ticks = if (speed == SpeedClass.MOVING) fall.ticks else fall.ticks + MeasuredMotion.startupLossTicks
+			out.addMin(PackedStance.pack(x + fall.dx, y + fall.dy, z + fall.dz, fallArrival(fall)), fallCost(fall, ticks))
+		}
+		edges.forEachChainFrom(node) { _, chain ->
+			val ticks = if (speed == SpeedClass.MOVING) chain.ticks else chain.ticks + MeasuredMotion.startupLossTicks
+			out.addMin(PackedStance.pack(x + chain.dx, y + chain.dy, z + chain.dz, SpeedClass.MOVING), chainCost(chain, ticks))
+		}
+		if (speed == SpeedClass.STOPPED) edges.forEachShaft(node) { dy, ticks ->
+			out.addMin(PackedStance.pack(x, y + dy, z, SpeedClass.STOPPED), maxOf(ticks, groundCaps.estimate(0, dy, 0)))
+		}
+		if (value == null || deferred.isEmpty) return
+		var best = Double.POSITIVE_INFINITY
+		for (i in 0 until out.size) best = minOf(best, out.cost(i) + value.applyAsDouble(out.node(i)))
+		for (i in 0 until deferred.size) if (deferredBounds.getDouble(i) < best) edges.settleFrom(node, deferred.getInt(i), visitor)
+	}
+
+	fun predecessors(edges: CoarseEdgeCache, node: Long, out: EdgeList, wanted: LongPredicate? = null, relevance: EdgeRelevance? = null, templates: Boolean = true) {
+		val speed = PackedStance.speed(node)
+		if (speed == SpeedClass.STOPPED) {
+			out.add(PackedStance.withSpeed(node, SpeedClass.MOVING), MeasuredMotion.stopTicks)
+		}
+		val x = PackedStance.unpackX(node)
+		val y = PackedStance.unpackY(node)
+		val z = PackedStance.unpackZ(node)
+		val pending = PendingFilter { template ->
+			val id = template.id.value
+			if (arrival[id] != speed) return@PendingFilter false
+			if (wanted == null && relevance == null) return@PendingFilter true
+			val originX = x - template.dx
+			val originY = y - template.dy
+			val originZ = z - template.dz
+			if (relevance != null) {
+				val ticks = template.minimumTicks
+				!departsStoppedOnly[id] && relevance.relevant(PackedStance.pack(originX, originY, originZ, SpeedClass.MOVING), ticks) ||
+						relevance.relevant(PackedStance.pack(originX, originY, originZ, SpeedClass.STOPPED), stoppedCost(id, ticks))
+			} else {
+				!departsStoppedOnly[id] && wanted!!.test(PackedStance.pack(originX, originY, originZ, SpeedClass.MOVING)) ||
+						wanted!!.test(PackedStance.pack(originX, originY, originZ, SpeedClass.STOPPED))
+			}
+		}
+		if (templates) edges.forEachEdgeTo(node, pending) { template, ticks, standingStart ->
+			val id = template.id.value
+			if (arrival[id] != speed) return@forEachEdgeTo
+			val originX = x - template.dx
+			val originY = y - template.dy
+			val originZ = z - template.dz
+			val shared = sharesNeighbor[id]
+			val slowed = ticks * edges.floorSlowdown(originX, originY, originZ)
+			if (!departsStoppedOnly[id]) {
+				val origin = PackedStance.pack(originX, originY, originZ, SpeedClass.MOVING)
+				if (shared) out.addMin(origin, slowed) else out.append(origin, slowed)
+			}
+			if (standingStart) {
+				val origin = PackedStance.pack(originX, originY, originZ, SpeedClass.STOPPED)
+				if (shared) out.addMin(origin, stoppedCost(id, slowed)) else out.append(origin, stoppedCost(id, slowed))
+			}
+		}
+		edges.forEachFallTo(node) { origin, fall ->
+			if (fallArrival(fall) != speed) return@forEachFallTo
+			out.addMin(PackedStance.pack(origin, SpeedClass.MOVING), fallCost(fall, fall.ticks))
+			if (fall.standingStart) out.addMin(PackedStance.pack(origin, SpeedClass.STOPPED), fallCost(fall, fall.ticks + MeasuredMotion.startupLossTicks))
+		}
+		if (speed == SpeedClass.MOVING) edges.forEachChainTo(node) { origin, chain ->
+			out.addMin(PackedStance.pack(origin, SpeedClass.MOVING), chainCost(chain, chain.ticks))
+			out.addMin(PackedStance.pack(origin, SpeedClass.STOPPED), chainCost(chain, chain.ticks + MeasuredMotion.startupLossTicks))
+		}
+		if (speed == SpeedClass.STOPPED) edges.forEachShaft(node) { dy, ticks ->
+			out.addMin(PackedStance.pack(x, y + dy, z, SpeedClass.STOPPED), maxOf(ticks, groundCaps.estimate(0, -dy, 0)))
+		}
+	}
+
+	private fun fallArrival(fall: FallEdge): SpeedClass = if (fall.water) SpeedClass.STOPPED else SpeedClass.MOVING
+
+	private fun fallCost(fall: FallEdge, ticks: Double): Double = maxOf(ticks, groundCaps.estimate(fall.dx, fall.dy, fall.dz))
+
+	private fun chainCost(chain: ChainEdge, ticks: Double): Double = maxOf(ticks, groundCaps.estimate(chain.dx, chain.dy, chain.dz))
+
+	companion object {
+
+		private val STOPPED_DEPARTURES = setOf(MovementId.CLIMB, MovementId.SWIM, MovementId.EXIT_WATER, MovementId.DIVE)
+
+		private val STOPPED_ARRIVALS = STOPPED_DEPARTURES + setOf(MovementId.STEP_UP, MovementId.LADDER_CATCH, MovementId.ENTER_WATER)
+
+		fun arrival(edge: CoarseEdge, view: CoarseVoxelView): SpeedClass = when {
+			edge.movement in STOPPED_ARRIVALS -> SpeedClass.STOPPED
+			edge.movement == MovementId.FALL && view.medium(edge.to.x, edge.to.y, edge.to.z) == Medium.WATER -> SpeedClass.STOPPED
+			else -> SpeedClass.MOVING
+		}
+	}
+}

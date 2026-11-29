@@ -1,5 +1,9 @@
 package com.nekiplay.neopathfinder;
 
+import com.lambda.event.EventFlow;
+import com.lambda.event.events.ConnectionEvent;
+import com.lambda.event.events.TickEvent;
+import com.lambda.event.events.WorldEvent;
 import com.nekiplay.neopathfinder.command.PathCommand;
 import com.nekiplay.neopathfinder.event.MotionUpdateEvent;
 import com.nekiplay.neopathfinder.handler.RotationHandler;
@@ -8,7 +12,9 @@ import com.nekiplay.neopathfinder.util.Logger;
 import com.nekiplay.neopathfinder.util.RenderUtil;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Minecraft;
 
@@ -41,6 +47,12 @@ public class NeoPathfinderClient implements ClientModInitializer {
             PathManager.getInstance().onClientTick();
         });
 
+        // Ported engine event bus: tick / chunk / disconnect hooks.
+        ClientTickEvents.START_CLIENT_TICK.register(client -> EventFlow.INSTANCE.post(TickEvent.Pre.INSTANCE));
+        ClientTickEvents.END_CLIENT_TICK.register(client -> EventFlow.INSTANCE.post(TickEvent.Post.INSTANCE));
+        ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> EventFlow.INSTANCE.post(new WorldEvent.ChunkEvent.Load(chunk)));
+        ClientChunkEvents.CHUNK_UNLOAD.register((world, chunk) -> EventFlow.INSTANCE.post(new WorldEvent.ChunkEvent.Unload(chunk)));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> EventFlow.INSTANCE.post(new ConnectionEvent.Disconnect(null)));
         // World render: path visualization + smooth rotation playback.
         LevelRenderEvents.COLLECT_SUBMITS.register(context -> {
             Minecraft mc = Minecraft.getInstance();
@@ -50,6 +62,7 @@ public class NeoPathfinderClient implements ClientModInitializer {
             RenderUtil.beginWorldRender(context);
             RotationHandler.getInstance().onWorldRender(context);
             PathManager.getInstance().renderInWorld(context);
+            com.nekiplay.neopathfinder.pathing.render.PathingRenderer.renderInWorld(context);
             RenderUtil.endWorldRender();
         });
 

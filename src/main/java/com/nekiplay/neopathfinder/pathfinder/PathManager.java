@@ -54,6 +54,8 @@ public final class PathManager {
     private boolean enabled = false;
     private boolean failed = false;
     private boolean succeeded = false;
+    /** Whether the in-world path visualization is drawn. */
+    private volatile boolean renderEnabled = true;
     private volatile PathfindingTelemetry lastTelemetry = null;
     private int replanAttempts = 0;
     /** Shared dead-end cache across search retries for the current segment. */
@@ -584,7 +586,20 @@ public final class PathManager {
     /* Rendering (path visualization)                                      */
     /* ------------------------------------------------------------------ */
 
+    /** Shows or hides the in-world path visualization. */
+    public void setRenderEnabled(boolean enabled) {
+        this.renderEnabled = enabled;
+    }
+
+    public boolean isRenderEnabled() {
+        return this.renderEnabled;
+    }
+
     public void renderInWorld(LevelRenderContext context) {
+        if (!this.renderEnabled) {
+            return;
+        }
+
         Deque<Path> paths = new LinkedList<>(this.pathExecutor.getPathQueue());
         if (this.pathExecutor.getCurrentPath() != null) {
             paths.add(this.pathExecutor.getCurrentPath());

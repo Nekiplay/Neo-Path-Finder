@@ -1,0 +1,85 @@
+package com.nekiplay.neopathfinder.pathing.physics
+
+import net.minecraft.client.player.LocalPlayer
+import net.minecraft.world.entity.ai.attributes.Attributes
+import net.minecraft.world.effect.MobEffects
+import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
+import kotlin.math.floor
+
+fun LocalPlayer.fallLimits(acceptedDamage: Int): FallLimits {
+	if (abilities.mayfly || hasStatusEffect(MobEffects.SLOW_FALLING)) return FallLimits.IMMUNE
+	return FallLimits(
+		acceptedDamage = acceptedDamage,
+		safeFallDistance = getAttributeValue(Attributes.SAFE_FALL_DISTANCE),
+		fallDamageMultiplier = getAttributeValue(Attributes.FALL_DAMAGE_MULTIPLIER),
+	)
+}
+
+data class FallRule(val distanceScale: Double, val damagePerDistance: Double, val tramples: Boolean = false, val addedDistance: Double = 0.0) {
+	val cushions: Boolean get() = addedDistance <= 0.0 && (distanceScale < NORMAL.distanceScale || damagePerDistance < NORMAL.damagePerDistance)
+
+	companion object {
+		val NORMAL = FallRule(1.0, 1.0)
+
+		val HAY = FallRule(1.0, 0.2F.toDouble())
+
+		val BED = FallRule(0.5, 1.0)
+
+		val NONE = FallRule(1.0, 0.0)
+
+		val FARMLAND = FallRule(1.0, 1.0, tramples = true)
+
+		val STALAGMITE = FallRule(1.0, 2.0, addedDistance = 2.5)
+
+		const val TRAMPLE_FALL_DISTANCE = 0.5
+	}
+}
+
+const val FALL_DISTANCE_TOLERANCE = 1.0E-3
+
+fun SimulationEnvironment.landingRule(state: MovementSimulationState): FallRule {
+	val below = Mth.floor(state.position.y - LANDING_PROBE_DEPTH)
+	val support = state.supportingBlockPos
+	val pos = when {
+		support == null -> BlockPos(Mth.floor(state.position.x), below, Mth.floor(state.position.z))
+		isFenceLike(support) -> support
+		else -> BlockPos(support.x, below, support.z)
+	}
+	return try {
+		fallRule(pos)
+	} catch (_: SimulationEnvironmentException) {
+		FallRule.NORMAL
+	}
+}
+
+private const val LANDING_PROBE_DEPTH = Vanilla.LANDING_POS_OFFSET.toDouble()
+
+data class FallLimits(
+	val acceptedDamage: Int = 0,
+	val safeFallDistance: Double = DEFAULT_SAFE_FALL_DISTANCE,
+	val fallDamageMultiplier: Double = 1.0,
+) {
+	init {
+		require(acceptedDamage >= 0 && safeFallDistance >= 0.0 && fallDamageMultiplier >= 0.0)
+	}
+
+	fun maxFallOnto(rule: FallRule): Double {
+		val perDistance = rule.damagePerDistance * fallDamageMultiplier
+		if (perDistance <= 0.0) return Double.POSITIVE_INFINITY
+		return (safeFallDistance + (acceptedDamage + 1) / perDistance - Vanilla.UNSAFE_FALL_EPSILON - rule.addedDistance) / rule.distanceScale - FALL_DISTANCE_TOLERANCE
+	}
+
+	val maxSafeFallDistance: Double get() = maxFallOnto(FallRule.NORMAL)
+
+	companion object {
+		const val DEFAULT_SAFE_FALL_DISTANCE = Vanilla.SAFE_FALL_DISTANCE
+
+		val IMMUNE = FallLimits(fallDamageMultiplier = 0.0)
+
+		fun acceptingFallsOf(distance: Double): FallLimits =
+			if (distance.isInfinite()) IMMUNE
+			else FallLimits(acceptedDamage = floor(distance + Vanilla.UNSAFE_FALL_EPSILON - DEFAULT_SAFE_FALL_DISTANCE).toInt().coerceAtLeast(0))
+
+	}
+}
