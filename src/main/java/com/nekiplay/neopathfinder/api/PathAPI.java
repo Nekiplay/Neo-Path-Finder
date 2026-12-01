@@ -48,13 +48,20 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public final class PathAPI {
 
     private static final List<BlockPos> WAYPOINTS = new CopyOnWriteArrayList<>();
+    private static final int MAX_PLANNER_THREADS = 64;
+    private static final int MAX_SEARCH_DISTANCE = 64;
 
     private static volatile boolean sprintAllowed = true;
     private static volatile boolean saveFood = DefaultPathingConfig.INSTANCE.getSaveFood();
     private static volatile Runnable finishCallback;
+    private static volatile int plannerThreads = DefaultPathingConfig.INSTANCE.getPlannerThreads();
+    private static volatile int improverThreads = DefaultPathingConfig.INSTANCE.getImproverThreads();
     private static volatile Runnable failCallback;
     private static volatile boolean awaitingResult;
     private static volatile RotationConfig rotationProfile = RotationConfig.Human.INSTANCE;
+    private static volatile boolean baritoneCache = DefaultPathingConfig.INSTANCE.getUseBaritoneCache();
+    private static volatile int searchDistance = DefaultPathingConfig.INSTANCE.getSearchDistance();
+    private static volatile boolean liveImprover = DefaultPathingConfig.INSTANCE.getLiveImprover();
     static {
         PathApiTicker.register();
     }
@@ -214,6 +221,72 @@ public final class PathAPI {
 
     public static boolean isSaveFoodSaving() {
         return saveFood;
+    }
+
+    /**
+     * Rollout threads used by the next path: one planner thread plus {@code threads - 1}
+     * worker threads. Results are collected in batch order, so the plan does not depend on
+     * the thread count, only the time it takes to find it.
+     */
+    public static void setPlannerThreads(int threads) {
+        if (threads < 1 || threads > MAX_PLANNER_THREADS) {
+            throw new IllegalArgumentException("planner threads must be 1.." + MAX_PLANNER_THREADS + ", got: " + threads);
+        }
+        plannerThreads = threads;
+    }
+
+    /**
+     * Rollout threads used while a published plan is still being improved, either during
+     * rehearsal before execution or live while the body walks. Independent of the planner
+     * threads so the improver can grind on a plan without starving path search.
+     */
+    public static void setImproverThreads(int threads) {
+        if (threads < 1 || threads > MAX_PLANNER_THREADS) {
+            throw new IllegalArgumentException("improver threads must be 1.." + MAX_PLANNER_THREADS + ", got: " + threads);
+        }
+        improverThreads = threads;
+    }
+
+    public static int getImproverThreads() {
+        return improverThreads;
+    }
+
+    public static int getPlannerThreads() {
+        return plannerThreads;
+    }
+
+    /**
+     * Reuses Baritone's on-disk chunk cache ({@code .bcr} regions) for the next path, so
+     * distant terrain does not have to be streamed before planning starts. Missing files
+     * are simply skipped.
+     */
+    public static void setBaritoneCacheAllowed(boolean allowed) {
+        baritoneCache = allowed;
+    }
+
+    public static boolean isBaritoneCacheAllowed() {
+        return baritoneCache;
+    }
+
+    /** How far the planner looks for known terrain in chunks, in chunks. */
+    public static void setSearchDistance(int chunks) {
+        if (chunks < 1 || chunks > MAX_SEARCH_DISTANCE) {
+            throw new IllegalArgumentException("search distance must be 1.." + MAX_SEARCH_DISTANCE + ", got: " + chunks);
+        }
+        searchDistance = chunks;
+    }
+
+    public static int getSearchDistance() {
+        return searchDistance;
+    }
+
+    /** Keeps refining a published plan while it is being executed. */
+    public static void setLiveImprover(boolean enabled) {
+        liveImprover = enabled;
+    }
+
+    public static boolean isLiveImprover() {
+        return liveImprover;
     }
 
     /**
@@ -394,12 +467,13 @@ public final class PathAPI {
         @Override public int getCoarseExpansionBudget() { return base.getCoarseExpansionBudget(); }
         @Override public int getWindowExpansionBudget() { return base.getWindowExpansionBudget(); }
         @Override public int getBootstrapDelayMillis() { return base.getBootstrapDelayMillis(); }
-        @Override public int getPlannerThreads() { return base.getPlannerThreads(); }
-        @Override public boolean getUseBaritoneCache() { return base.getUseBaritoneCache(); }
-        @Override public int getSearchDistance() { return base.getSearchDistance(); }
+        @Override public int getPlannerThreads() { return plannerThreads; }
+        @Override public int getImproverThreads() { return improverThreads; }
+        @Override public boolean getUseBaritoneCache() { return baritoneCache; }
+        @Override public int getSearchDistance() { return searchDistance; }
         @Override public boolean getDumpFailedPlans() { return base.getDumpFailedPlans(); }
         @Override public boolean getDumpAllPlans() { return base.getDumpAllPlans(); }
-        @Override public boolean getLiveImprover() { return base.getLiveImprover(); }
+        @Override public boolean getLiveImprover() { return liveImprover; }
         @Override public int getMaxFrames() { return MotionConstraints.DEFAULT_MAX_FRAMES; }
 
         @Override

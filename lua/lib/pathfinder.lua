@@ -320,6 +320,39 @@ function M.get_rotation_profile()
     }
 end
 
+--- Path search: rollout threads (1..64), Baritone .bcr cache, search distance in chunks,
+--- and whether a published plan keeps being improved while it executes.
+function M.set_planner_threads(threads)
+    API:setPlannerThreads(threads)
+end
+
+--- Rollout threads the plan improver may use (1..64). Independent of the search threads.
+function M.set_improver_threads(threads)
+    API:setImproverThreads(threads)
+end
+
+function M.set_baritone_cache(allowed)
+    API:setBaritoneCacheAllowed(allowed)
+end
+
+function M.set_search_distance(chunks)
+    API:setSearchDistance(chunks)
+end
+
+function M.set_live_improver(enabled)
+    API:setLiveImprover(enabled)
+end
+
+function M.get_planning_settings()
+    return {
+        threads = API:getPlannerThreads(),
+        improverThreads = API:getImproverThreads(),
+        baritoneCache = API:isBaritoneCacheAllowed(),
+        searchDistance = API:getSearchDistance(),
+        liveImprover = API:isLiveImprover(),
+    }
+end
+
 -- callbacks ------------------------------------------------------------
 
 local function runnable(fn)

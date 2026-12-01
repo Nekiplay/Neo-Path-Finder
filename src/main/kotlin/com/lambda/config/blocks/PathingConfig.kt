@@ -39,6 +39,7 @@ interface PathingConfig {
 	val windowExpansionBudget: Int
 	val bootstrapDelayMillis: Int
 	val plannerThreads: Int
+	val improverThreads: Int
 
 	val useBaritoneCache: Boolean
 	val searchDistance: Int
@@ -87,9 +88,10 @@ object DefaultPathingConfig : PathingConfig {
 	override var coarseExpansionBudget = 1_000_000
 	override var windowExpansionBudget = 120_000
 	override var bootstrapDelayMillis = 200
-	override var plannerThreads = 1
+	override var plannerThreads = 4
+	override var improverThreads = 8
 
-	override var useBaritoneCache = false
+	override var useBaritoneCache = true
 	override var searchDistance = 8
 
 	override var dumpFailedPlans = false

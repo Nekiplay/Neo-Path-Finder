@@ -162,7 +162,7 @@ internal class PlanningJob(
 		val label = if (live) "Live improver" else "Rehearsal improver"
 		val refiner = PlanRefiner(
 			journey.planner(leg).moves.catalog, legs, preparation.initial, preparation.profile, snapshot, preparation.seedConfig,
-			preparation.plannerThreads, cancelled,
+			preparation.improverThreads, cancelled,
 		)
 		var plan = PlanRefiner.Plan(spine.plan.segments, spine.legTouches)
 		var best = spine

@@ -32,7 +32,12 @@ config GUI, HUD, failsafes, macro recorder, route graph, tablist/scoreboard mirr
 /path config <speed> <accel> <noise> [Sync|Lock]   set it (degrees per tick)
 /path config sprint [on|off]                   allow or forbid sprinting (bare: toggle)
 /path config food [on|off]                     save food: no sprinting, jump penalty (bare: toggle)
-/path config reset     back to the smooth default, sprint on, food saving on
+/path config threads <n>                      rollout threads, 1..64 (bare: show)
+/path config cache [on|off]                    reuse Baritone's .bcr chunk cache (bare: toggle, default on)
+/path config distance <chunks>                 terrain lookup radius in chunks, 1..64 (capped by view distance)
+/path config improver [on|off]                 keep refining a plan while it executes (bare: toggle)
+/path config improverthreads <n>               rollout threads for the improver, 1..64 (default 8)
+/path config reset     back to the smooth default, sprint on, food saving on, threads 4, improver 8, cache on
 /path preset smooth    Human  — 40°/tick, 80°/tick², 2.5° noise (default)
 /path preset fast      Steady — 70°/tick, 140°/tick², 1.0° noise
 /path preset instant   Instant — 180°/tick, 360°/tick², no noise (old snapping behaviour, re-enables Neo jumps)
@@ -97,6 +102,12 @@ pf.telemetry()                 -- last search: path_length, total_ms, expanded_n
 pf.set_sprint(false)
 pf.set_rotation_profile(40, 80, 2.5, "Sync")  -- turn°/tick, accel°, noise°, Sync|Lock
 pf.get_rotation_profile()                   -- {turnSpeed, turnAcceleration, turnNoise, mode}
+pf.set_planner_threads(4)                   -- 1..64 rollout threads for path search
+pf.set_improver_threads(8)                  -- 1..64 rollout threads for the plan improver
+pf.set_baritone_cache(true)                 -- reuse Baritone .bcr chunk cache (default on)
+pf.set_search_distance(8)                   -- chunks searched for cached terrain
+pf.set_live_improver(true)                  -- keep improving the plan during execution
+pf.get_planning_settings()                  -- {threads, baritoneCache, searchDistance, liveImprover}
 pf.on_tick(function() end)     -- returns an unregister function
 pf.bind("net.minecraft.core.BlockPos")  -- any other class, via luajava
 ```

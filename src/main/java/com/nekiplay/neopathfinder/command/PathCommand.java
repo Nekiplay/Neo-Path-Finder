@@ -2,9 +2,11 @@ package com.nekiplay.neopathfinder.command;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.StringReader;
+import com.lambda.config.blocks.DefaultPathingConfig;
 import com.lambda.config.blocks.RotationConfig;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -111,6 +113,32 @@ public final class PathCommand {
                                 .executes(context -> setSaveFood(!PathAPI.isSaveFoodSaving()))
                                 .then(argument("state", StringArgumentType.word())
                                         .executes(context -> setSaveFood(StringArgumentType.getString(context, "state")))))
+                        .then(literal("threads")
+                                .executes(context -> {
+                                    printConfig();
+                                    return 1;
+                                })
+                                .then(argument("count", IntegerArgumentType.integer(1, 64))
+                                        .executes(context -> setPlannerThreads(IntegerArgumentType.getInteger(context, "count")))))
+                        .then(literal("improverthreads")
+                                .executes(context -> {
+                                    printConfig();
+                                    return 1;
+                                })
+                                .then(argument("count", IntegerArgumentType.integer(1, 64))
+                                        .executes(context -> setImproverThreads(IntegerArgumentType.getInteger(context, "count")))))
+                        .then(literal("cache")
+                                .executes(context -> setBaritoneCache(!PathAPI.isBaritoneCacheAllowed()))
+                                .then(argument("state", StringArgumentType.word())
+                                        .executes(context -> setBaritoneCache(StringArgumentType.getString(context, "state")))))
+                        .then(literal("distance")
+                                .then(argument("chunks", IntegerArgumentType.integer(1, 64))
+                                        .executes(context -> setSearchDistance(IntegerArgumentType.getInteger(context, "chunks")))))
+                        .then(literal("improver")
+                                .executes(context -> setLiveImprover(!PathAPI.isLiveImprover()))
+                                .then(argument("state", StringArgumentType.word())
+                                        .executes(context -> setLiveImprover(StringArgumentType.getString(context, "state")))))
+
                         .then(argument("turnSpeed", DoubleArgumentType.doubleArg(0.0))
                                 .then(argument("turnAcceleration", DoubleArgumentType.doubleArg(0.0))
                                         .then(argument("turnNoise", DoubleArgumentType.doubleArg(0.0))
@@ -243,13 +271,22 @@ public final class PathCommand {
                 profile.getRotationMode().getDisplayName()));
         Logger.sendMessage("[Path] sprint=" + (PathAPI.isSprintAllowed() ? "on" : "off")
                 + ", saveFood=" + (PathAPI.isSaveFoodSaving() ? "on" : "off"));
+        Logger.sendMessage("[Path] threads=" + PathAPI.getPlannerThreads()
+                + ", improverThreads=" + PathAPI.getImproverThreads()
+                + ", cache=" + (PathAPI.isBaritoneCacheAllowed() ? "on" : "off")
+                + ", distance=" + PathAPI.getSearchDistance()
+                + ", improver=" + (PathAPI.isLiveImprover() ? "on" : "off"));
     }
 
     private static int resetConfig() {
         PathAPI.setRotationProfile(RotationConfig.Human.INSTANCE);
         PathAPI.setSprintAllowed(true);
         PathAPI.setSaveFood(true);
-        printConfig();
+        PathAPI.setPlannerThreads(DefaultPathingConfig.INSTANCE.getPlannerThreads());
+        PathAPI.setImproverThreads(DefaultPathingConfig.INSTANCE.getImproverThreads());
+        PathAPI.setBaritoneCacheAllowed(DefaultPathingConfig.INSTANCE.getUseBaritoneCache());
+        PathAPI.setSearchDistance(DefaultPathingConfig.INSTANCE.getSearchDistance());
+        PathAPI.setLiveImprover(DefaultPathingConfig.INSTANCE.getLiveImprover());
         Logger.sendMessage("[Path] Config reset to defaults; applies to the next path.");
         return 1;
     }
@@ -277,6 +314,53 @@ public final class PathCommand {
     private static int setSaveFood(String token) {
         Boolean state = parseState(token);
         return state == null ? 0 : setSaveFood(state);
+    }
+
+    private static int setPlannerThreads(int threads) {
+        PathAPI.setPlannerThreads(threads);
+        printConfig();
+        Logger.sendMessage("[Path] Planner threads " + threads + "; applies to the next path.");
+        return 1;
+    }
+
+    private static int setImproverThreads(int threads) {
+        PathAPI.setImproverThreads(threads);
+        printConfig();
+        Logger.sendMessage("[Path] Improver threads " + threads + "; applies to the next path.");
+        return 1;
+    }
+
+    private static int setBaritoneCache(boolean allowed) {
+        PathAPI.setBaritoneCacheAllowed(allowed);
+        printConfig();
+        Logger.sendMessage("[Path] Baritone cache " + (allowed ? "enabled" : "disabled")
+                + "; applies to the next path.");
+        return 1;
+    }
+
+    private static int setBaritoneCache(String token) {
+        Boolean state = parseState(token);
+        return state == null ? 0 : setBaritoneCache(state);
+    }
+
+    private static int setSearchDistance(int chunks) {
+        PathAPI.setSearchDistance(chunks);
+        printConfig();
+        Logger.sendMessage("[Path] Search distance " + chunks + " chunks; applies to the next path.");
+        return 1;
+    }
+
+    private static int setLiveImprover(boolean enabled) {
+        PathAPI.setLiveImprover(enabled);
+        printConfig();
+        Logger.sendMessage("[Path] Live improver " + (enabled ? "enabled" : "disabled")
+                + "; applies to the next path.");
+        return 1;
+    }
+
+    private static int setLiveImprover(String token) {
+        Boolean state = parseState(token);
+        return state == null ? 0 : setLiveImprover(state);
     }
 
     private static Boolean parseState(String token) {
