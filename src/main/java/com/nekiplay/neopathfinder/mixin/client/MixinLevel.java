@@ -2,6 +2,7 @@ package com.nekiplay.neopathfinder.mixin.client;
 
 import com.lambda.event.EventFlow;
 import com.lambda.event.events.WorldEvent;
+import com.nekiplay.neopathfinder.util.PacketGate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -26,6 +27,7 @@ public abstract class MixinLevel {
 
     @Inject(method = "updatePOIOnBlockStateChange", at = @At("TAIL"))
     private void neopathfinder$blockChanged(BlockPos pos, BlockState oldState, BlockState newState, CallbackInfo ci) {
+        if (!PacketGate.worldEvents) return;
         if (oldState != newState) {
             EventFlow.INSTANCE.post(new WorldEvent.BlockUpdate.Client((Level) (Object) this, pos, oldState, newState));
         }

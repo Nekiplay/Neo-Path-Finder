@@ -8,9 +8,15 @@
     "client.KeyBindingAccessor",
     "client.MixinClientPlayerEntity",
     "client.MixinLivingEntity",
+    "client.MixinLivingEntityRotation",
+    "client.MixinLivingEntityRenderer",
+    "client.MixinAvatarRenderer",
     "client.ClientPlayerEntityAccessor",
     "client.MixinLocalPlayerInput",
     "client.MixinLevel",
-    "client.MixinConnection"
+    "client.MixinConnection",
+    "client.MixinDeltaTimer",
+    "client.MixinEntityMovement",
+    "client.MixinLivingEntityJump"
   ]
 }

@@ -54,45 +54,45 @@ interface PathingConfig {
 }
 
 object DefaultPathingConfig : PathingConfig {
-	override val allowSprint = true
-	override val saveFood = false
-	override val allowClimbing = true
-	override val allowSwimming = true
-	override val allowDiving = true
-	override val diveSeconds = 10.0
-	override val unlimitedAir = false
-	override val maxJumpSpan = 5
-	override val allowNeoJumps = true
-	override val allowSlimeBounces = true
-	override val maxBounceDrop = 8
-	override val openDoors = false
-	override val closeDoors = false
+	override var allowSprint = true
+	override var saveFood = true
+	override var allowClimbing = true
+	override var allowSwimming = true
+	override var allowDiving = true
+	override var diveSeconds = 10.0
+	override var unlimitedAir = false
+	override var maxJumpSpan = 5
+	override var allowNeoJumps = true
+	override var allowSlimeBounces = true
+	override var maxBounceDrop = 8
+	override var openDoors = false
+	override var closeDoors = false
 
-	override val avoidFire = true
-	override val avoidCacti = true
-	override val sneakOnMagma = true
-	override val avoidLavaEdges = false
-	override val avoidMobs = true
-	override val ignoreFallDamage = false
-	override val fallDamageLimit = 0.0
+	override var avoidFire = true
+	override var avoidCacti = true
+	override var sneakOnMagma = true
+	override var avoidLavaEdges = false
+	override var avoidMobs = true
+	override var ignoreFallDamage = false
+	override var fallDamageLimit = 0.0
 
-	override val goalRadius = 0.20
-	override val touchArrival = true
-	override val touchRestRadius = 1.6
-	override val waypointArrival = ArrivalMode.WALK_THROUGH
+	override var goalRadius = 0.20
+	override var touchArrival = true
+	override var touchRestRadius = 1.6
+	override var waypointArrival = ArrivalMode.WALK_THROUGH
 
-	override val frontierTicksPerBlock = 10.0
-	override val horizonRunwayFrames = 20
-	override val horizonCommitFrames = 20
-	override val coarseExpansionBudget = 1_000_000
-	override val windowExpansionBudget = 120_000
-	override val bootstrapDelayMillis = 200
-	override val plannerThreads = 4
+	override var frontierTicksPerBlock = 10.0
+	override var horizonRunwayFrames = 20
+	override var horizonCommitFrames = 20
+	override var coarseExpansionBudget = 1_000_000
+	override var windowExpansionBudget = 120_000
+	override var bootstrapDelayMillis = 200
+	override var plannerThreads = 1
 
-	override val useBaritoneCache = true
-	override val searchDistance = 8
+	override var useBaritoneCache = false
+	override var searchDistance = 8
 
-	override val dumpFailedPlans = false
-	override val dumpAllPlans = false
-	override val liveImprover = true
+	override var dumpFailedPlans = false
+	override var dumpAllPlans = false
+	override var liveImprover = true
 }

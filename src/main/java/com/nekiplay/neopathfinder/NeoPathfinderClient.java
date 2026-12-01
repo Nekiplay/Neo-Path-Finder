@@ -9,6 +9,7 @@ import com.nekiplay.neopathfinder.event.MotionUpdateEvent;
 import com.nekiplay.neopathfinder.handler.RotationHandler;
 import com.nekiplay.neopathfinder.util.Logger;
 import com.nekiplay.neopathfinder.util.RenderUtil;
+import com.nekiplay.neopathfinder.util.TickWatch;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
@@ -45,6 +46,11 @@ public class NeoPathfinderClient implements ClientModInitializer {
             RotationHandler.getInstance().onTick();
         });
 
+        // Tick health probe: the anticheat counts ticks per second, so a stall is what
+        // makes it see a burst afterwards. Logs the worst tick of every 100.
+        ClientTickEvents.START_CLIENT_TICK.register(client -> TickWatch.begin());
+        ClientTickEvents.END_CLIENT_TICK.register(client -> TickWatch.end());
+
         // Ported engine event bus: tick / chunk / disconnect hooks.
         ClientTickEvents.START_CLIENT_TICK.register(client -> EventFlow.INSTANCE.post(TickEvent.Pre.INSTANCE));
         ClientTickEvents.END_CLIENT_TICK.register(client -> EventFlow.INSTANCE.post(TickEvent.Post.INSTANCE));
@@ -57,10 +63,12 @@ public class NeoPathfinderClient implements ClientModInitializer {
             if (mc.level == null || mc.player == null) {
                 return;
             }
+            long submitStart = System.nanoTime();
             RenderUtil.beginWorldRender(context);
             RotationHandler.getInstance().onWorldRender(context);
             com.nekiplay.neopathfinder.pathing.render.PathingRenderer.renderInWorld(context);
             RenderUtil.endWorldRender();
+            TickWatch.submit(System.nanoTime() - submitStart);
         });
 
         // Commands.

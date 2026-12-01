@@ -5,11 +5,14 @@ import com.lambda.core.Loadable
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.blaze3d.vertex.VertexConsumer
 import com.nekiplay.neopathfinder.pathing.api.PathingService
+import com.nekiplay.neopathfinder.pathing.debug.PlanningDebugChannel
+import com.nekiplay.neopathfinder.pathing.search.SearchNodeRole
 import com.nekiplay.neopathfinder.pathing.coarse.CoarseRoutePlan
 import com.nekiplay.neopathfinder.pathing.core.MovementId
 import com.nekiplay.neopathfinder.pathing.core.Stance
 import com.nekiplay.neopathfinder.pathing.search.PublishedPath
 import com.nekiplay.neopathfinder.pathing.session.PathingSession
+import com.nekiplay.neopathfinder.pathing.world.edit.DoorRules
 import com.nekiplay.neopathfinder.util.render.VFRenderLayers
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
@@ -41,10 +44,11 @@ import kotlin.math.tan
  * ```
  *
  * Layers implemented: coarse route, certified trajectory (executed behind / ahead),
- * live trail, goal marker, jump ticks. Layers intentionally omitted (config flags still
- * read, simply not drawn): use markers, splices, improvements, live planning/candidates,
- * plan graph, search tree, search graph. Widths are lambda pixel-ish units scaled by
- * [WIDTH_SCALE]; the support-surface Y offset and per-segment ahead fade are simplified out.
+ * Layers: coarse route, certified trajectory (executed behind / ahead), live trail, goal
+ * marker, jump ticks, block-use markers, splice marks, live improvement diffs, planning
+ * candidates/attempts, plan graph (junctions + pace-coloured spans), search tree and the
+ * planner's coarse graph. Widths are lambda pixel-ish units scaled by [WIDTH_SCALE]; the
+ * support-surface Y offset and per-segment ahead fade are simplified out.
  */
 object PathingRenderer : Loadable {
 
@@ -59,6 +63,7 @@ object PathingRenderer : Loadable {
 
 		val telemetry = PathingService.telemetry
 		val path = telemetry.published
+		if (path == null && telemetry.trail.isEmpty()) return
 
 		val collector = context.submitNodeCollector()
 		val pose = PoseStack()
@@ -70,6 +75,19 @@ object PathingRenderer : Loadable {
 		if (path != null && config.renderTrajectory) canvas.trajectory(path)
 		if (config.renderTrail) canvas.trail(telemetry.trail)
 		if (config.renderGoal) canvas.goal(path)
+
+		// Live planner debug layers read the same channel lambda's renderer used.
+		PlanningDebugChannel.treeWanted = config.renderSearchTree
+		PlanningDebugChannel.graphWanted = config.renderGraph
+
+		if (path != null && config.renderUseMarkers) canvas.useMarkers(path)
+		if (path != null && config.renderSplices) canvas.splices(path)
+		if (path != null && config.renderPlanGraph) canvas.planGraph(path)
+		if (config.renderImprovements) canvas.improvements(PlanningDebugChannel.improvements)
+		if (config.renderCandidates) canvas.candidates(PlanningDebugChannel.candidateLines)
+		if (config.renderPlanning) canvas.attempts(PlanningDebugChannel.attempts)
+		if (config.renderSearchTree) canvas.searchTree(PlanningDebugChannel.tree)
+		if (config.renderGraph) canvas.graph(PlanningDebugChannel.graph)
 	}
 
 	private class Canvas(
@@ -117,7 +135,13 @@ object PathingRenderer : Loadable {
 			}
 			if (here < frames.lastIndex) {
 				val start = max(here, 0)
-				ribbon((start..frames.lastIndex).map(::at), config.trajectoryColor, widthPx)
+				val points = (start..frames.lastIndex).map(::at)
+				val span = (frames.lastIndex - here).coerceAtLeast(1).toDouble()
+				val colors = (start..frames.lastIndex).map { index ->
+					val t = ((index - here) / span).coerceIn(0.0, 1.0)
+					scaleAlpha(config.trajectoryColor, 1.0 - AHEAD_FADE * t)
+				}
+				ribbon(points, colors, widthPx)
 			}
 
 			if (config.renderJumpMarkers) {
@@ -144,12 +168,138 @@ object PathingRenderer : Loadable {
 		fun goal(path: PublishedPath?) {
 			val goal = path?.finalGoal ?: return
 			val at = stanceVec(goal, GOAL_Y)
-			val beacon = AABB(at.x - 0.3, at.y, at.z - 0.3, at.x + 0.3, at.y + 0.3, at.z + 0.3)
-			box(beacon, withAlpha(config.goalColor, 150), true)
-			box(beacon, config.goalColor, false)
-			thinLine(at, at.add(0.0, BEACON_HEIGHT, 0.0), scaleAlpha(config.goalColor, 0.5))
+			ribbonGradient(circle(at, 0.5, 48), List(49) { config.goalColor }, RING_WIDTH * WIDTH_SCALE)
+			ribbonGradient(circle(at, 0.34, 48), List(49) { scaleAlpha(config.goalColor, 0.45) }, RING_WIDTH * WIDTH_SCALE * 2.0f / 3.0f)
+			ribbonGradient(listOf(at, at.add(0.0, BEACON_HEIGHT, 0.0)), listOf(config.goalColor, withAlpha(config.goalColor, 0)), RING_WIDTH * WIDTH_SCALE)
 			if (path.route.goal != goal) {
-				point(stanceVec(path.route.goal, GOAL_Y), config.partialStopColor, 0.2)
+				point(stanceVec(path.route.goal, GOAL_Y), scaleAlpha(config.partialStopColor, 0.8), 0.2)
+			}
+		}
+
+		fun useMarkers(path: PublishedPath) {
+			val plan = path.plan
+			val inputs = plan.tape.asList()
+			val frames = plan.frames
+			for (index in inputs.indices) {
+				val use = inputs[index].use ?: continue
+				val state = when {
+					index <= 0 -> plan.initialState
+					else -> frames.getOrNull(index - 1)?.state ?: plan.initialState
+				}
+				val eye = DoorRules.eye(state, plan.physicsProfile)
+				val target = use.hit
+				val color = config.useMarkerColor
+				ribbonGradient(listOf(eye, target), listOf(scaleAlpha(color, 0.15), color), RING_WIDTH * WIDTH_SCALE * 2.0f / 3.0f)
+				point(target, color, USE_MARK)
+			}
+			for (edit in plan.edits) {
+				val cell = edit.cell
+				for (bounds in cell.physics.rayShape.toAabbs()) {
+					val world = bounds.move(cell.x.toDouble(), cell.y.toDouble(), cell.z.toDouble())
+					box(world, scaleAlpha(config.useMarkerColor, 0.10), true)
+					box(world, config.useMarkerColor, false)
+				}
+			}
+		}
+
+		fun splices(path: PublishedPath) {
+			val frames = path.plan.frames
+			for (frame in path.spliceFrames) {
+				val pos = (frames.getOrNull(frame)?.state?.position ?: continue).add(0.0, TAPE_Y, 0.0)
+				box(AABB(pos.x - 0.18, pos.y - 0.02, pos.z - 0.18, pos.x + 0.18, pos.y + 0.02, pos.z + 0.18), config.spliceColor, true)
+				box(AABB(pos.x - 0.18, pos.y - 0.02, pos.z - 0.18, pos.x + 0.18, pos.y + 0.02, pos.z + 0.18), config.spliceColor, false)
+			}
+		}
+
+		fun planGraph(path: PublishedPath) {
+			val plan = path.plan
+			val widthPx = config.trajectoryWidth * WIDTH_SCALE * 2.0f / 3.0f
+			val cursor = ((PathingService.status as? PathingSession.State.Executing)?.frame ?: 0)
+			val from = max(0, cursor - EXECUTED_TAIL_FRAMES)
+			if (from == 0) point(plan.initialState.position.add(0.0, PLAN_GRAPH_Y, 0.0), config.junctionColor, junctionRadius(config.junctionSize))
+			for (segment in plan.segments) {
+				if (segment.endFrame <= from) continue
+				val points = ArrayList<Vec3>(segment.frameCount + 1)
+				points += segment.entry.position.add(0.0, PLAN_GRAPH_Y, 0.0)
+				for (frame in segment.startFrame until segment.endFrame) {
+					plan.frames.getOrNull(frame)?.let { points += it.state.position.add(0.0, PLAN_GRAPH_Y, 0.0) }
+				}
+				if (points.size >= 2) {
+					val span = horizontal(segment.entry.position, segment.exit.position)
+					val pace = if (span > 0.05) segment.frameCount / span else PACE_SLOW
+					val color = if (config.renderPlanGraphPace) paceColor(pace) else config.trajectoryColor
+					ribbon(points, color, widthPx)
+				}
+				val settled = segment.settledExit
+				val junction = if (settled) config.junctionColor else config.unsettledJunctionColor
+				point(segment.exit.position.add(0.0, PLAN_GRAPH_Y, 0.0), junction, junctionRadius(config.junctionSize * if (settled) 1.0 else 0.7))
+			}
+		}
+
+		fun improvements(diffs: List<com.nekiplay.neopathfinder.pathing.debug.ImprovementDiff>) {
+			for ((age, diff) in diffs.withIndex()) {
+				val oldest = age == 0 && diffs.size > 1
+				val removed = if (oldest) config.improvementOldestRemovedColor else config.improvementRemovedColor
+				for (line in diff.removed) ribbon(offsetAll(line, PLAN_GRAPH_Y), removed, WIDTH_SCALE * 3.0f)
+				for (line in diff.added) ribbon(offsetAll(line, PLAN_GRAPH_Y), config.improvementAddedColor, WIDTH_SCALE * 3.0f)
+			}
+		}
+
+		fun candidates(lines: List<com.nekiplay.neopathfinder.pathing.search.CandidatePath>) {
+			for (candidate in lines) {
+				val color = if (candidate.best) config.bestCandidateColor else config.candidateColor
+				ribbon(offsetAll(candidate.points, CANDIDATE_Y), color, WIDTH_SCALE * 2.0f)
+			}
+		}
+
+		fun attempts(list: List<PlanningDebugChannel.Attempt>) {
+			for (attempt in list) {
+				val color = if (attempt.certified) config.attemptColor else config.rejectColor
+				ribbon(offsetAll(attempt.points, ATTEMPT_Y), color, WIDTH_SCALE * 1.5f)
+			}
+		}
+
+		fun searchTree(view: com.nekiplay.neopathfinder.pathing.search.SearchTreeView?) {
+			if (view == null) return
+			val widthPx = config.searchTreeWidth * WIDTH_SCALE
+			for (edge in view.edges) {
+				ribbon(listOf(edge.from.add(0.0, TREE_Y, 0.0), edge.to.add(0.0, TREE_Y, 0.0)), config.spineColor, widthPx)
+			}
+			if (!config.renderSearchTreeNodes) return
+			for (node in view.nodes) {
+				val color = when (node.role) {
+					SearchNodeRole.BEST -> config.treeBestColor
+					SearchNodeRole.OPEN -> config.treeOpenColor
+					SearchNodeRole.PARKED -> config.treeParkedColor
+					SearchNodeRole.SPENT -> config.treeSpentColor
+					SearchNodeRole.INTERIOR -> config.treeInteriorColor
+					SearchNodeRole.SPINE -> config.spineColor
+				}
+				point(node.position.add(0.0, TREE_Y, 0.0), color, (config.searchTreeNodeSize * 0.1).coerceAtLeast(0.03))
+			}
+		}
+
+		fun graph(sample: PlanningDebugChannel.GraphSample?) {
+			if (sample == null) return
+			val widthPx = config.graphEdgeWidth * WIDTH_SCALE
+			val span = (sample.dearest - sample.cheapest).coerceAtLeast(1.0E-6)
+			if (config.renderGraphEdges) {
+				for (edge in sample.edges) {
+					val t = ((edge.cost - sample.cheapest) / span).coerceIn(0.0, 1.0)
+					val color = if (edge.policy) config.graphFrontierColor else mix(config.graphNearColor, config.graphFarColor, t)
+					ribbon(listOf(edge.from.add(0.0, GRAPH_Y, 0.0), edge.to.add(0.0, GRAPH_Y, 0.0)), scaleAlpha(color, 0.7), widthPx)
+				}
+			}
+			if (!config.renderGraphCells) return
+			val size = (config.graphNodeSize * 0.1).coerceAtLeast(0.04)
+			for (node in sample.nodes) {
+				val color = when {
+					node.anchor -> config.graphAnchorColor
+					node.frontier && config.renderGraphFrontier -> config.graphFrontierColor
+					node.cost >= Double.MAX_VALUE -> config.graphUnreachableColor
+					else -> mix(config.graphNearColor, config.graphFarColor, ((node.cost - sample.cheapest) / span).coerceIn(0.0, 1.0))
+				}
+				point(node.pos.add(0.0, GRAPH_Y, 0.0), color, size)
 			}
 		}
 
@@ -193,9 +343,43 @@ object PathingRenderer : Loadable {
 			}
 		}
 
-		private fun submitRibbon(points: List<Vec3>, color: Color, halfWidth: Float, layer: RenderType) {
+		private fun ribbon(points: List<Vec3>, colors: List<Color>, widthPx: Float) {
 			if (points.size < 2) return
-			val r = color.red; val g = color.green; val b = color.blue; val a = color.alpha
+			val half = halfWidth(points.first(), points.last(), widthPx)
+			submitRibbon(points, colors.firstOrNull() ?: Color.WHITE, half, VFRenderLayers.QUADS_DEPTH, colors)
+			if (seeThrough) {
+				val halo = colors.map { withAlpha(it, min(255, max(120, min(it.alpha, 190)))) }
+				submitRibbon(points, halo.first(), half * 3.0f, VFRenderLayers.QUADS_NO_DEPTH, halo)
+			}
+		}
+
+		private fun ribbonGradient(points: List<Vec3>, colors: List<Color>, widthPx: Float) {
+			if (points.size < 2) return
+			val half = halfWidth(points.first(), points.last(), widthPx)
+			submitRibbon(points, colors.firstOrNull() ?: Color.WHITE, half, VFRenderLayers.QUADS_DEPTH, colors)
+		}
+
+		private fun vertex(c: VertexConsumer, p: PoseStack.Pose, at: Vec3, color: Color) {
+			c.addVertex(p, at.x.toFloat(), at.y.toFloat(), at.z.toFloat())
+				.setColor(color.red, color.green, color.blue, color.alpha)
+		}
+
+		private fun circle(center: Vec3, radius: Double, segments: Int): List<Vec3> =
+			(0..segments).map { index ->
+				val angle = index.toDouble() / segments * Math.PI * 2.0
+				center.add(kotlin.math.cos(angle) * radius, 0.0, kotlin.math.sin(angle) * radius)
+			}
+
+		private fun junctionRadius(size: Double): Double = (size * 0.5).coerceAtLeast(0.06)
+
+		private fun submitRibbon(
+			points: List<Vec3>,
+			color: Color,
+			halfWidth: Float,
+			layer: RenderType,
+			colors: List<Color>? = null,
+		) {
+			if (points.size < 2) return
 			collector.submitCustomGeometry(pose, layer) { p, c ->
 				var prevLeft: Vec3? = null
 				var prevRight: Vec3? = null
@@ -228,10 +412,12 @@ object PathingRenderer : Loadable {
 					val right = pt.subtract(offset)
 					val pl = prevLeft; val pr = prevRight
 					if (pl != null && pr != null) {
-						c.addVertex(p, pl.x.toFloat(), pl.y.toFloat(), pl.z.toFloat()).setColor(r, g, b, a)
-						c.addVertex(p, pr.x.toFloat(), pr.y.toFloat(), pr.z.toFloat()).setColor(r, g, b, a)
-						c.addVertex(p, right.x.toFloat(), right.y.toFloat(), right.z.toFloat()).setColor(r, g, b, a)
-						c.addVertex(p, left.x.toFloat(), left.y.toFloat(), left.z.toFloat()).setColor(r, g, b, a)
+						val prevColor = colors?.getOrNull(i - 1) ?: color
+						val thisColor = colors?.getOrNull(i) ?: color
+						vertex(c, p, pl, prevColor)
+						vertex(c, p, pr, prevColor)
+						vertex(c, p, right, thisColor)
+						vertex(c, p, left, thisColor)
 					}
 					prevLeft = left; prevRight = right
 				}
@@ -332,6 +518,31 @@ object PathingRenderer : Loadable {
 
 		private fun scaleAlpha(color: Color, factor: Double): Color =
 			withAlpha(color, (color.alpha * factor).toInt())
+
+		private fun mix(from: Color, to: Color, t: Double): Color {
+			val k = t.coerceIn(0.0, 1.0)
+			return Color(
+				(from.red + (to.red - from.red) * k).toInt(),
+				(from.green + (to.green - from.green) * k).toInt(),
+				(from.blue + (to.blue - from.blue) * k).toInt(),
+				(from.alpha + (to.alpha - from.alpha) * k).toInt(),
+			)
+		}
+
+		/** Fast segments (few frames per block) get [PathingRenderConfig.segmentFastColor]. */
+		private fun paceColor(framesPerBlock: Double): Color {
+			val t = ((framesPerBlock - PACE_FAST) / (PACE_SLOW - PACE_FAST)).coerceIn(0.0, 1.0)
+			return mix(config.segmentFastColor, config.segmentSlowColor, t)
+		}
+
+		private fun offsetAll(points: List<Vec3>, yOffset: Double): List<Vec3> =
+			points.map { it.add(0.0, yOffset, 0.0) }
+
+		private fun horizontal(a: Vec3, b: Vec3): Double {
+			val dx = a.x - b.x
+			val dz = a.z - b.z
+			return kotlin.math.sqrt(dx * dx + dz * dz)
+		}
 	}
 
 	private const val WIDTH_SCALE = 0.1f
@@ -350,4 +561,17 @@ object PathingRenderer : Loadable {
 	private const val TAPE_Y = 0.11
 	private const val TRAIL_Y = 0.13
 	private const val GOAL_Y = 0.03
+	private const val USE_MARK = 0.12
+	private const val PLAN_GRAPH_Y = 0.05
+	private const val CANDIDATE_Y = 0.09
+	private const val ATTEMPT_Y = 0.15
+	private const val TREE_Y = 0.17
+	private const val GRAPH_Y = 0.19
+
+	private const val AHEAD_FADE = 0.5
+	private const val RING_WIDTH = 14
+
+	/** Frames per block at a flat sprint (fast) and at a crawl (slow). */
+	private const val PACE_FAST = 2.5
+	private const val PACE_SLOW = 9.0
 }

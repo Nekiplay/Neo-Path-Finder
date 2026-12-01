@@ -99,9 +99,9 @@ object DefaultPathingRenderConfig : PathingRenderConfig {
 	override val renderImprovements = true
 	override val renderPlanning = false
 	override val renderCandidates = false
-	override val renderPlanGraph = true
+	override val renderPlanGraph = false
 	override val renderPlanGraphPace = false
-	override val renderSearchTree = true
+	override val renderSearchTree = false
 	override val renderSearchTreeNodes = true
 	override val renderGraph = false
 	override val renderGraphFrontier = true

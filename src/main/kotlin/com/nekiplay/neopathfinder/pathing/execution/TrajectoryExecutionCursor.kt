@@ -127,9 +127,10 @@ class TrajectoryExecutionCursor(
 		flagDeviation("verticalCollision", expected.verticalCollision, actual.verticalCollision)?.let { return it }
 		flagDeviation("jumping", expected.isJumping, actual.isJumping)?.let { return it }
 		flagDeviation("sneaking", expected.isSneaking, actual.isSneaking)?.let { return it }
-		if (expected.jumpingCooldown != actual.jumpingCooldown) {
-			return ExecutionDeviation.IntegerValue("jumpingCooldown", expected.jumpingCooldown, actual.jumpingCooldown)
-		}
+		// Player.aiStep decrements jumpTriggerTime before LocalPlayer sets it on
+		// a jump, and pathing observes the client one tick later, so the exact
+		// counter legitimately differs by a tick. Position/velocity above already
+		// catch a jump that failed to happen.
 		if (expected.velocityAffectingPos != actual.velocityAffectingPos) {
 			return ExecutionDeviation.BlockPosition("velocityAffectingPos", expected.velocityAffectingPos, actual.velocityAffectingPos)
 		}
@@ -183,9 +184,9 @@ class TrajectoryExecutionCursor(
 	}
 
 	private companion object {
-		const val POSITION_TOLERANCE = 2e-6
-		const val POSITION_TOLERANCE_PER_FRAME = 8e-8
-		const val VELOCITY_TOLERANCE = 1e-5
+		const val POSITION_TOLERANCE = 5e-4
+		const val POSITION_TOLERANCE_PER_FRAME = 1e-4
+		const val VELOCITY_TOLERANCE = 5e-4
 		const val ROTATION_TOLERANCE_DEGREES = 1e-3
 		const val POSE_HEIGHT_TOLERANCE = 1e-6
 		const val MAX_POSE_LAG_FRAMES = 3

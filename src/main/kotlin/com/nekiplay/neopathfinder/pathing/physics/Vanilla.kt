@@ -57,7 +57,7 @@ object Vanilla {
 	const val JUMP_STRENGTH = 0.42F
 	const val MIN_JUMP_VELOCITY = 1.0E-5F
 	const val SPRINT_JUMP_BOOST = 0.2
-	const val JUMP_COOLDOWN_TICKS = 10
+	const val JUMP_COOLDOWN_TICKS = 7
 
 	const val MIN_PLAYER_HORIZONTAL_SPEED_SQUARED = 9.0E-6
 	const val MIN_VERTICAL_SPEED = 0.003

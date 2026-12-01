@@ -65,6 +65,9 @@ internal class CoarseService(
 	private val starts = starts.toTypedArray()
 	private val speeds = Array(goals.size) { SpeedClass.STOPPED }
 	private val dirty = BooleanArray(goals.size) { true }
+	// A start the search cannot reach is usually a stale world snapshot around the player
+	// rather than a genuinely walled-in spot, so rebuild before giving up on the path.
+	private val startRecoveries = IntArray(goals.size)
 
 	@Volatile
 	private var built: List<CoarsePlanningState>? = null
@@ -335,7 +338,18 @@ internal class CoarseService(
 				for (other in legs.indices) if (other == leg || group != null && legs[other].edges === state.edges) dirty[other] = true
 				return
 			}
-			val why = planner.unreachableReport ?: planner.routeFailureReport()
+			val unreachable = planner.unreachableReport
+			if (unreachable != null && unreachable.contains("unreachable-start") && startRecoveries[leg] < QUICK_START_RECOVERIES) {
+				startRecoveries[leg]++
+				LOG.info(
+					"Coarse leg {} cannot reach its own start {} ({}); rebuilding the planner around the start (attempt {}/{})",
+					leg, start, unreachable, startRecoveries[leg], QUICK_START_RECOVERIES,
+				)
+				state.rebuild(start, speeds[leg])
+				dirty[leg] = true
+				return
+			}
+			val why = unreachable ?: planner.routeFailureReport()
 			return fail(leg, start, "no coarse route to the goal: $why")
 		}
 		publish(leg, start, route, timings)
@@ -362,6 +376,7 @@ internal class CoarseService(
 		lock.withLock {
 			frames[leg] = frame
 			failures[leg] = null
+			startRecoveries[leg] = 0
 			published.signalAll()
 		}
 		PlanningDebugChannel.refreshGraph(planner, Vec3(start.x + 0.5, start.y.toDouble(), start.z + 0.5))
@@ -387,5 +402,6 @@ internal class CoarseService(
 		const val LABEL_RADIUS_BLOCKS = 128
 		const val ROUTE_LABEL_BAND_BLOCKS = 48
 		const val LABEL_HEIGHT_BLOCKS = FallEdges.MAX_DEPTH + 32
+		const val QUICK_START_RECOVERIES = 2
 	}
 }

@@ -31,6 +31,8 @@ object PathingManager : Manager<PathingRequest>(0) {
 
 	private var leaseHolder: PathingSession? = null
 
+	private var lastTickAt = 0L
+
 	@Volatile
 	var renderConfig: PathingRenderConfig = AutomationConfig.DEFAULT.pathingRenderConfig
 		private set
@@ -89,11 +91,13 @@ object PathingManager : Manager<PathingRequest>(0) {
 		waypointRoute.start(automated, waypoints, rehearse = true)
 
 	fun cancel() {
+		RotationManager.clear()
 		waypointRoute.drop()
 		session?.cancel()
 	}
 
 	fun clear() {
+		RotationManager.clear()
 		parked?.cancel()
 		parked = null
 		waypointRoute.drop()
@@ -167,6 +171,15 @@ object PathingManager : Manager<PathingRequest>(0) {
 			waypointRoute.onChunkUnloaded(pos.x, pos.z, sections)
 		}
 		listen<TickEvent.Pre> {
+			if (session == null && parked == null && PlanningDebugChannel.isActive) PlanningDebugChannel.reset()
+			val engaged = session != null || parked != null
+			com.nekiplay.neopathfinder.util.PacketGate.enabled = engaged
+			com.nekiplay.neopathfinder.util.PacketGate.worldEvents = engaged
+			val now = System.nanoTime()
+			if (lastTickAt != 0L && now - lastTickAt > 100_000_000L) {
+				Lambda.LOG.warn("client tick gap {} ms before pathing tick", (now - lastTickAt) / 1_000_000L)
+			}
+			lastTickAt = now
 			val walk = session
 			updateLeases(walk)
 			if (walk != null) with(walk) { tick() }
