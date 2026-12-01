@@ -1,5 +1,7 @@
 package com.lambda.config.blocks
 
+import com.lambda.interaction.managers.rotating.RotationMode
+
 
 interface RotationConfig {
 	val rotationMode: RotationMode
@@ -16,5 +18,39 @@ interface RotationConfig {
 		override val turnNoise = 0.0
 		override val keepTicks = 0
 		override val decayTicks = 0
+	}
+
+	/** Human-like turn rate: reaches a 90° corner in a few ticks and never snaps. */
+	object Human : SmoothRotationConfig(turnSpeed = 40.0, turnAcceleration = 80.0, turnNoise = 2.5)
+
+	/** Faster but still rate-limited: keeps more manoeuvres available at the cost of realism. */
+	object Steady : SmoothRotationConfig(turnSpeed = 70.0, turnAcceleration = 140.0, turnNoise = 1.0)
+}
+
+/**
+ * A rate-limited rotation profile. Units are degrees per tick and degrees per
+ * tick squared, matching what [com.lambda.interaction.managers.rotating.MouseHand]
+ * consumes: the planner and the executor both derive their cap from [turnSpeed],
+ * so a plan can never contain a turn the executor is unable to reproduce exactly.
+ */
+open class SmoothRotationConfig(
+	override val turnSpeed: Double,
+	override val turnAcceleration: Double,
+	override val turnNoise: Double,
+	override val rotationMode: RotationMode = RotationMode.Sync,
+	override val keepTicks: Int = 0,
+	override val decayTicks: Int = 0,
+) : RotationConfig {
+	init {
+		require(turnSpeed.isFinite() && turnSpeed > 0.0) { "turnSpeed must be finite and positive: $turnSpeed" }
+		require(turnAcceleration.isFinite() && turnAcceleration > 0.0) {
+			"turnAcceleration must be finite and positive: $turnAcceleration"
+		}
+		require(turnNoise.isFinite() && turnNoise >= 0.0) { "turnNoise must be finite and non-negative: $turnNoise" }
+		require(keepTicks >= 0) { "keepTicks must be non-negative: $keepTicks" }
+		require(decayTicks >= 0) { "decayTicks must be non-negative: $decayTicks" }
+		require(rotationMode != RotationMode.Silent) {
+			"RotationMode.Silent cannot steer movement; use Sync or Lock"
+		}
 	}
 }

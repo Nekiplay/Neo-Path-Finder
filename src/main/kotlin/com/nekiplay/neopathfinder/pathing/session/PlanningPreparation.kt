@@ -72,10 +72,14 @@ internal fun resolveGoalStance(player: LocalPlayer, goal: Stance): Stance {
 
 private const val UNLIMITED_FALL_DAMAGE = 100_000
 
-internal fun PlayerPhysicsProfile.planned(config: PathingConfig): PlayerPhysicsProfile =
+internal fun PlayerPhysicsProfile.planned(
+	config: PathingConfig,
+	turnLimitDegreesPerTick: Double = Double.POSITIVE_INFINITY,
+): PlayerPhysicsProfile =
 	copy(
 		canDrown = canDrown && !config.unlimitedAir,
 		look = MouseLook(MouseLook.factor(Minecraft.getInstance().options.sensitivity().get())),
+		turnLimitDegreesPerTick = turnLimitDegreesPerTick,
 	)
 
 internal fun preparePlanning(
@@ -97,7 +101,7 @@ internal fun preparePlanning(
 	val acceptedFallDamage = if (config.ignoreFallDamage) UNLIMITED_FALL_DAMAGE else (config.fallDamageLimit * Vanilla.HEALTH_PER_HEART).toInt()
 	val fallLimits = player.fallLimits(acceptedDamage = acceptedFallDamage)
 	val airReserve = (Vanilla.MAX_AIR - (config.diveSeconds * Vanilla.TICKS_PER_SECOND).roundToInt()).coerceIn(0, Vanilla.MAX_AIR - 1)
-	val profile = PlayerPhysicsProfile.capture(player).planned(config)
+	val profile = PlayerPhysicsProfile.capture(player).planned(config, turnSpeed)
 	val sprints = config.allowSprint && !config.saveFood && profile.canSprint
 	val moveOptions = SimpleMoveOptions(
 		maxWalkOffDepth = SimpleMoveOptions.FULL_WALK_OFF_DEPTH,

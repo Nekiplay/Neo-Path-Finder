@@ -28,6 +28,14 @@ config GUI, HUD, failsafes, macro recorder, route graph, tablist/scoreboard mirr
 /path clear            clear the waypoint queue
 /path stop             stop following
 /path stats            last search telemetry (ms, expanded nodes, path length)
+/path config           show the active turn profile
+/path config <speed> <accel> <noise> [Sync|Lock]   set it (degrees per tick)
+/path config sprint [on|off]                   allow or forbid sprinting (bare: toggle)
+/path config food [on|off]                     save food: no sprinting, jump penalty (bare: toggle)
+/path config reset     back to the smooth default, sprint on, food saving on
+/path preset smooth    Human  — 40°/tick, 80°/tick², 2.5° noise (default)
+/path preset fast      Steady — 70°/tick, 140°/tick², 1.0° noise
+/path preset instant   Instant — 180°/tick, 360°/tick², no noise (old snapping behaviour, re-enables Neo jumps)
 ```
 
 ## API (all static)
@@ -50,7 +58,7 @@ PathAPI.getCurrentTarget();   // BlockPos or null
 PathAPI.getCurrentPosition(); // segment start, or null
 PathAPI.getLastTelemetry();   // PathfindingTelemetry (search/smoothing duration, nodes)
 PathAPI.setSprintAllowed(false);
-PathAPI.setRotationProfile(false, 500L, 2.0f); // fixed?, fixedTimeMs, distanceFactor
+PathAPI.setRotationProfile(40.0, 80.0, 2.5, "Sync"); // turn°/tick, accel°/tick², noise°, mode Sync|Lock
 PathAPI.onFinish(() -> { });  // fired once when the queue completes
 PathAPI.onFail(() -> { });    // fired once when a search/segment fails
 PathAPI.stop("reason");
@@ -87,7 +95,8 @@ pf.target()                    -- BlockPos table of the current node
 pf.waypoints()                 -- queued destinations
 pf.telemetry()                 -- last search: path_length, total_ms, expanded_nodes, ...
 pf.set_sprint(false)
-pf.set_rotation(false, 500, 2.0)
+pf.set_rotation_profile(40, 80, 2.5, "Sync")  -- turn°/tick, accel°, noise°, Sync|Lock
+pf.get_rotation_profile()                   -- {turnSpeed, turnAcceleration, turnNoise, mode}
 pf.on_tick(function() end)     -- returns an unregister function
 pf.bind("net.minecraft.core.BlockPos")  -- any other class, via luajava
 ```

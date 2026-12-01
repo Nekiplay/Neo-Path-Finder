@@ -11,7 +11,7 @@ class AutomationConfig(
 	val name: String,
 	override val pathingConfig: PathingConfig = DefaultPathingConfig,
 	override val pathingRenderConfig: PathingRenderConfig = DefaultPathingRenderConfig,
-	override val rotationConfig: RotationConfig = RotationConfig.Instant,
+	override val rotationConfig: RotationConfig = RotationConfig.Human,
 ) : Automated {
 	companion object {
 		val DEFAULT = AutomationConfig("Default")

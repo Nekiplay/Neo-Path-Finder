@@ -5,6 +5,8 @@ import com.lambda.config.blocks.DefaultPathingConfig;
 import com.lambda.config.blocks.DefaultPathingRenderConfig;
 import com.lambda.config.blocks.PathingConfig;
 import com.lambda.config.blocks.RotationConfig;
+import com.lambda.config.blocks.SmoothRotationConfig;
+import com.lambda.interaction.managers.rotating.RotationMode;
 import com.lambda.context.Automated;
 import com.nekiplay.neopathfinder.pathing.actions.MotionConstraints;
 import com.nekiplay.neopathfinder.pathing.api.PathingService;
@@ -48,10 +50,11 @@ public final class PathAPI {
     private static final List<BlockPos> WAYPOINTS = new CopyOnWriteArrayList<>();
 
     private static volatile boolean sprintAllowed = true;
+    private static volatile boolean saveFood = DefaultPathingConfig.INSTANCE.getSaveFood();
     private static volatile Runnable finishCallback;
     private static volatile Runnable failCallback;
     private static volatile boolean awaitingResult;
-
+    private static volatile RotationConfig rotationProfile = RotationConfig.Human.INSTANCE;
     static {
         PathApiTicker.register();
     }
@@ -201,6 +204,75 @@ public final class PathAPI {
         return sprintAllowed;
     }
 
+    /**
+     * When {@code true} the planner avoids sprinting and pays a jump penalty, trading
+     * speed for hunger. Takes effect on the next path.
+     */
+    public static void setSaveFood(boolean save) {
+        saveFood = save;
+    }
+
+    public static boolean isSaveFoodSaving() {
+        return saveFood;
+    }
+
+    /**
+     * Replaces the rotation profile used by the next path. Units are degrees per tick
+     * and degrees per tick squared, matching the planner's turn model, so the plan can
+     * never contain a turn the executor cannot reproduce exactly.
+     * <p>
+     * Mode is {@code "Sync"} or {@code "Lock"} (case-insensitive).
+     * {@code "Silent"} is rejected: it nulls the movement yaw the executor steers by.
+     */
+    public static void setRotationProfile(double turnSpeed, double turnAcceleration, double turnNoise, String mode) {
+        rotationProfile = new SmoothRotationConfig(
+                turnSpeed, turnAcceleration, turnNoise, parseRotationMode(mode), 0, 0);
+    }
+
+    /** Uses an existing profile, for example {@code RotationConfig.Instant.INSTANCE}. */
+    public static void setRotationProfile(RotationConfig profile) {
+        if (profile == null) {
+            throw new IllegalArgumentException("rotation profile must not be null");
+        }
+        rotationProfile = profile;
+    }
+
+    public static RotationConfig getRotationProfile() {
+        return rotationProfile;
+    }
+
+    public static double getTurnSpeed() {
+        return rotationProfile.getTurnSpeed();
+    }
+
+    public static double getTurnAcceleration() {
+        return rotationProfile.getTurnAcceleration();
+    }
+
+    public static double getTurnNoise() {
+        return rotationProfile.getTurnNoise();
+    }
+
+    /** Current rotation mode name: {@code Sync} or {@code Lock}. */
+    public static String getRotationMode() {
+        return rotationProfile.getRotationMode().getDisplayName();
+    }
+
+    private static RotationMode parseRotationMode(String mode) {
+        if (mode == null || mode.isEmpty()) {
+            return RotationMode.Sync;
+        }
+        for (RotationMode candidate : RotationMode.values()) {
+            if (candidate.name().equalsIgnoreCase(mode) || candidate.getDisplayName().equalsIgnoreCase(mode)) {
+                if (candidate == RotationMode.Silent) {
+                    break;
+                }
+                return candidate;
+            }
+        }
+        throw new IllegalArgumentException("rotation mode must be Sync or Lock, got: " + mode);
+    }
+
     /* ------------------------------------------------------------------ */
     /* Callbacks                                                           */
     /* ------------------------------------------------------------------ */
@@ -241,9 +313,9 @@ public final class PathAPI {
                 "PathAPI",
                 new ApiPathingConfig(),
                 DefaultPathingRenderConfig.INSTANCE,
-                RotationConfig.Instant.INSTANCE);
-    }
+                rotationProfile);
 
+    }
     private static BlockPos stanceToPos(Stance stance) {
         return new BlockPos(stance.getX(), stance.getY(), stance.getZ());
     }
@@ -293,7 +365,7 @@ public final class PathAPI {
         private final PathingConfig base = DefaultPathingConfig.INSTANCE;
 
         @Override public boolean getAllowSprint() { return sprintAllowed; }
-        @Override public boolean getSaveFood() { return base.getSaveFood(); }
+        @Override public boolean getSaveFood() { return saveFood; }
         @Override public boolean getAllowClimbing() { return base.getAllowClimbing(); }
         @Override public boolean getAllowSwimming() { return base.getAllowSwimming(); }
         @Override public boolean getAllowDiving() { return base.getAllowDiving(); }

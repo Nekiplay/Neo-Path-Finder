@@ -17,6 +17,21 @@ import kotlin.math.sin
  * mixin substitutes [headYaw]/[headPitch] when sending movement packets, and
  * [redirectStrafeInputs] converts path-relative input back into the camera frame.
  */
+/** Visible head follow factor per tick; the plan may turn far faster than an eye can follow. */
+private const val HEAD_FOLLOW = 0.55f
+
+/** Hard cap on a single tick's visible head step, so a 180° flip still reads as a head turn. */
+private const val HEAD_MAX_STEP_DEGREES = 25f
+
+/** Ignore sub-degree head corrections; they are invisible and only add jitter. */
+private const val HEAD_DEADBAND_DEGREES = 1.5f
+
+private const val PITCH_FOLLOW = 0.4f
+
+private const val PITCH_MAX_STEP_DEGREES = 10f
+
+private const val PITCH_DEADBAND_DEGREES = 0.75f
+
 object RotationManager {
 	private var leaseOwner: Any? = null
 	private var vanillaOverridePredicate: (() -> Boolean)? = null
@@ -131,6 +146,16 @@ object RotationManager {
 	val headYaw: Float?
 		get() = tickMovementYaw()
 
+	/** Smoothed yaw for the rendered model, or null when nothing is being rotated. */
+	@JvmStatic
+	val renderHeadYaw: Float?
+		get() = if (yawRequest == null) null else if (visibleHeadYaw.isNaN()) activeRotation.yawF else visibleHeadYaw
+
+	/** Smoothed pitch for the rendered model, or null when nothing is being rotated. */
+	@JvmStatic
+	val renderHeadPitch: Float?
+		get() = if (yawRequest == null) null else if (visiblePitch.isNaN()) activeRotation.pitchF else visiblePitch
+
 	/** Pitch the server should see, or null to use the camera pitch. */
 	@JvmStatic
 	val headPitch: Float?
@@ -207,19 +232,26 @@ object RotationManager {
 	@JvmStatic
 	fun applyVisibleRotation(player: net.minecraft.client.player.LocalPlayer) {
 		if (yawRequest == null) return
+		val head = smoothVisibleHead(player.yHeadRot, activeRotation.yawF)
+		// Pitch is the camera in first person, so it is only smoothed in the render extract.
+		smoothVisiblePitch(player.xRot, activeRotation.pitchF)
 		updateVisibleBody(player)
-		player.yHeadRot = activeRotation.yawF
+		player.yHeadRot = head
 		player.yBodyRot = visibleBodyYaw
-		player.yHeadRotO = activeRotation.yawF
+		player.yHeadRotO = previousVisibleHeadYaw
 		player.yBodyRotO = previousVisibleBodyYaw
 	}
 
 	private var visibleBodyYaw = Float.NaN
 	private var previousVisibleBodyYaw = Float.NaN
-
+	private var visibleHeadYaw = Float.NaN
+	private var previousVisibleHeadYaw = Float.NaN
+	private var visiblePitch = Float.NaN
+	private var previousVisiblePitch = Float.NaN
 	/** Body follows the movement direction with lambda's 0.3 lerp, head looks at the path. */
 	private fun updateVisibleBody(player: net.minecraft.client.player.LocalPlayer) {
-		val head = activeRotation.yawF
+		// Follow the smoothed head, not the packet yaw, or the body snaps ahead of the visible head.
+		val head = if (visibleHeadYaw.isNaN()) activeRotation.yawF else visibleHeadYaw
 		var renderYaw = if (visibleBodyYaw.isNaN()) player.yBodyRot else visibleBodyYaw
 		if (renderYaw.isNaN()) renderYaw = head
 		var offset = renderYaw
@@ -240,6 +272,35 @@ object RotationManager {
 
 	@JvmStatic
 	fun getVisibleBodyYaw(): Float = visibleBodyYaw
+
+	/**
+	 * The plan may turn 40-70° per tick (Instant: 180°). Showing that raw reads as a snap-cut,
+	 * so the visible head follows with a bounded step and ignores sub-degree noise.
+	 */
+	private fun smoothVisibleHead(current: Float, target: Float): Float {
+		if (visibleHeadYaw.isNaN()) {
+			visibleHeadYaw = current
+			previousVisibleHeadYaw = current
+		}
+		val delta = net.minecraft.util.Mth.wrapDegrees(target - visibleHeadYaw)
+		previousVisibleHeadYaw = visibleHeadYaw
+		if (kotlin.math.abs(delta) <= HEAD_DEADBAND_DEGREES) return visibleHeadYaw
+		val step = net.minecraft.util.Mth.clamp(delta * HEAD_FOLLOW, -HEAD_MAX_STEP_DEGREES, HEAD_MAX_STEP_DEGREES)
+		visibleHeadYaw = net.minecraft.util.Mth.wrapDegrees(visibleHeadYaw + step)
+		return visibleHeadYaw
+	}
+
+	private fun smoothVisiblePitch(current: Float, target: Float): Float {
+		if (visiblePitch.isNaN()) {
+			visiblePitch = current
+			previousVisiblePitch = current
+		}
+		val delta = target - visiblePitch
+		previousVisiblePitch = visiblePitch
+		if (kotlin.math.abs(delta) <= PITCH_DEADBAND_DEGREES) return visiblePitch
+		visiblePitch += net.minecraft.util.Mth.clamp(delta * PITCH_FOLLOW, -PITCH_MAX_STEP_DEGREES, PITCH_MAX_STEP_DEGREES)
+		return visiblePitch
+	}
 
 	private var renderSaved = false
 	private var savedYRot = 0f
@@ -269,13 +330,18 @@ object RotationManager {
 		savedYBodyRotO = player.yBodyRotO
 		renderSaved = true
 
-		val yaw = activeRotation.yawF
-		val prevYaw = if (yawRequest != null) serverRotation.yawF else yaw
-		// yRot is the actual camera; do not touch it here.
+		val yaw = if (visibleHeadYaw.isNaN()) activeRotation.yawF else visibleHeadYaw
+		val pitch = if (visiblePitch.isNaN()) activeRotation.pitchF else visiblePitch
+		val yawPrev = if (previousVisibleHeadYaw.isNaN()) yaw else previousVisibleHeadYaw
+		val pitchPrev = if (previousVisiblePitch.isNaN()) pitch else previousVisiblePitch
+		val body = if (visibleBodyYaw.isNaN()) yaw else visibleBodyYaw
+		// yRot is the actual camera; only the transient extract view is redirected.
+		player.xRot = pitch
+		player.xRotO = pitchPrev
 		player.yHeadRot = yaw
-		player.yHeadRotO = prevYaw
-		player.yBodyRot = yaw
-		player.yBodyRotO = prevYaw
+		player.yHeadRotO = yawPrev
+		player.yBodyRot = body
+		player.yBodyRotO = if (previousVisibleBodyYaw.isNaN()) body else previousVisibleBodyYaw
 		return true
 	}
 
@@ -299,6 +365,10 @@ object RotationManager {
 		yawRequest = null
 		visibleBodyYaw = Float.NaN
 		previousVisibleBodyYaw = Float.NaN
+		visibleHeadYaw = Float.NaN
+		previousVisibleHeadYaw = Float.NaN
+		visiblePitch = Float.NaN
+		previousVisiblePitch = Float.NaN
 		hand.rest()
 		// A camera left on the path rotation is the one thing that must never survive a
 		// stop: if the tick that carried it never reached its tail, put it back here.

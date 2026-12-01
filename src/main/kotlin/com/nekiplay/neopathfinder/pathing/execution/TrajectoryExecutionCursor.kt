@@ -50,6 +50,13 @@ class TrajectoryExecutionCursor(
 		doubleArrayOf(height - crouchHeight, height - swimmingHeight, crouchHeight - swimmingHeight)
 	}
 
+	/**
+	 * One mouse count is the finest yaw the client can actually send: the packet path snaps the yaw
+	 * to that grid, so demanding 1e-3° replanned the whole path over a half-count difference.
+	 */
+	private val rotationToleranceDegrees =
+		plan.physicsProfile.look?.degreesPerCount?.coerceAtLeast(ROTATION_TOLERANCE_DEGREES) ?: ROTATION_TOLERANCE_DEGREES
+
 	var awaitingObservation = false
 		private set
 	private var poseLagFrames = 0
@@ -117,7 +124,7 @@ class TrajectoryExecutionCursor(
 		}
 		componentDeviation("box.maxZ", expected.boundingBox.maxZ, actual.boundingBox.maxZ, positionTolerance)?.let { return it }
 
-		if (abs(Rotation.wrap(expected.rotation.yaw - actual.rotation.yaw)) > ROTATION_TOLERANCE_DEGREES) {
+		if (abs(Rotation.wrap(expected.rotation.yaw - actual.rotation.yaw)) > rotationToleranceDegrees) {
 			return ExecutionDeviation.Rotation("yaw", expected.rotation.yaw, actual.rotation.yaw)
 		}
 

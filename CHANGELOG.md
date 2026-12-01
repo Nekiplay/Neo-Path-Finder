@@ -1,5 +1,25 @@
 # VeinForge Changelog
 
+## Unreleased
+
+### New Features
+- New `RotationConfig.Human` profile (40°/tick, 80°/tick², 2.5° noise) is the default for pathfinding, so the path turns the way a hand turns the mouse instead of snapping to the target yaw. `RotationConfig.Steady` (70°/140°) and `RotationConfig.Instant` (180°/360°, the old behaviour) are available too.
+- Added `PathAPI.setRotationProfile(turnSpeed, turnAcceleration, turnNoise, mode)`, `PathAPI.setRotationProfile(RotationConfig)`, `PathAPI.getRotationProfile()` plus turnSpeed/turnAcceleration/turnNoise/getRotationMode getters, and the Lua `pathfinder.set_rotation_profile(...)` / `pathfinder.get_rotation_profile()` wrappers.
+- Corner speed now scales with the angle left to turn instead of stopping at 50° and resuming at full speed, and the follower uses a 1° aim deadband and a look-ahead corner cut, removing the back-and-forth aiming over a point.
+- Planning now prices the ticks a turn costs (`WalkMovement.price`), so the search prefers styles that need less rotation.
+- Added `/path config` (shows the active turn profile; `/path config <turnSpeed> <turnAcceleration> <turnNoise> [Sync|Lock]` sets it; `/path config sprint [on|off]` and `/path config food [on|off]` control sprinting and food saving; `/path config reset` restores everything) and `/path preset smooth|fast|instant` shortcuts.
+- `PathAPI.setSaveFood(boolean)` / `PathAPI.isSaveFoodSaving()` expose the save-food planner flag to scripts.
+
+### Changes
+- Turns are capped everywhere: `Turning` clamps every mouse step to the plan's per-tick ceiling, `PlayerPhysicsProfile.turnLimitDegreesPerTick` makes the simulated body obey the same cap instead of turning instantly, and the heading control program uses the capped turn helper. A tape frame that would exceed the cap is reported once via `Pathing tape turn … exceeds cap …`.
+- Straight-line walking now aims at the *velocity* instead of at the waypoint: vanilla moves the body by `velocity = friction * velocity + acceleration * input(yaw)` and never rotates the velocity with the look direction, so the follower computes `nodeDirection * speed - friction * velocity` and looks along that. The body arcs onto the line the way a real one does instead of drifting wide whenever it already carries speed, which is what made an A→B walk bend past its line on the ground.
+- Intermediate waypoints are no longer overrun: the walk brakes by curvature (`yawRate * distance / bend`) measured to the node the bend is actually at (it used to measure one node short, which started braking a segment late), releases sprint once it slows, and aims at the corner node instead of past it within 1.2 blocks. `PursuitTracker` only advances to a node it actually reached (0.35 block) or already drove past, and cutting a corner more than 0.35 blocks wide is logged once per plan as `Pathing corner drift …`.
+- Visible head/body rotation is smoothed separately from the packet yaw: head follows at 55%/tick with a 25° step cap, body at 30%/tick with the existing 50° clamp, pitch at 40%/tick with a 10° cap and 0.75° deadband. The camera is untouched.
+
+### Fixes
+- Sharp corners no longer undershoot: the look-ahead corner cut only applies between 15° and 60° of yaw error (above that it aimed past the bend, into the wall), the walk now stops pivoting at 90° instead of 135°, and `Turning` lands exactly on the requested yaw whenever the remaining angle fits in one tick, so `MouseHand` braking no longer leaves a few degrees of error that stalls the turn.
+- Neo jumps are disabled while the turn cap is below 90°/tick. They need 90° in one tick, and a human-rate profile cannot deliver that. Set `setRotationProfile(180, 360, 0, "Sync")` to restore them.
+
 ## v1.1.1 (2026-08-07)
 
 ### New Features

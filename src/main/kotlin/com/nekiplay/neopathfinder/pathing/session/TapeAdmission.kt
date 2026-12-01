@@ -12,8 +12,9 @@ import com.nekiplay.neopathfinder.pathing.session.AlignmentController.Companion.
 import com.nekiplay.neopathfinder.pathing.session.PathingSession.Companion.ALIGNMENT_INPUT
 import com.nekiplay.neopathfinder.pathing.session.PathingSession.Companion.PATHING_SOURCE
 import com.nekiplay.neopathfinder.pathing.session.PathingSession.State
+import com.lambda.interaction.managers.rotating.Rotation
 import com.lambda.util.CommunicationUtils.info
-
+import kotlin.math.abs
 internal class TapeAdmission(private val walk: PathingSession) {
 
 	fun SafeContext.begin(path: PublishedPath) {
@@ -113,6 +114,7 @@ internal class TapeAdmission(private val walk: PathingSession) {
 	fun SafeContext.install(path: PublishedPath) {
 		executionEnvironmentDeviation(path, nextFrame = 0)?.let { return staleBeforeExecution(it) }
 		walk.faceStart(path.plan)
+		reportTurnBudget(path)
 		walk.alignment.installed()
 		replay(path, frame = 0)
 		walk.leg++
@@ -126,6 +128,31 @@ internal class TapeAdmission(private val walk: PathingSession) {
 			PATHING_SOURCE,
 		)
 	}
+	/**
+	 * The planner now prices turns against the same per-tick cap the executor replays, so a tape
+	 * that still turns faster than the cap means the two models drifted apart. Log once per plan.
+	 */
+	private fun reportTurnBudget(path: PublishedPath) {
+		val cap = walk.request.rotationConfig.turnSpeed
+		if (!cap.isFinite() || cap <= 0.0) return
+		var previous = path.plan.initialState.rotation
+		for (frame in 0 until path.plan.tape.frameCount) {
+			val state = path.plan.frames.getOrNull(frame)?.state ?: return
+			val turn = abs(Rotation.wrap(state.rotation.yaw - previous.yaw))
+			// A mouse count of slack: the tape lives on the mouse grid, which can sit half a count
+			// past a round cap without the plan having exceeded it in any meaningful way.
+			val slack = path.plan.physicsProfile.look?.degreesPerCount ?: 1e-6
+			if (turn > cap + slack) {
+				LOG.warn(
+					"Pathing tape turn {}° exceeds cap {}° at frame {}",
+					"%.2f".format(turn), "%.2f".format(cap), frame,
+				)
+				return
+			}
+			previous = state.rotation
+		}
+	}
+
 
 	private fun replay(path: PublishedPath, frame: Int) {
 		walk.telemetry.published = path

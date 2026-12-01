@@ -234,12 +234,25 @@ object WalkMovement : Movement {
 			MovementId.WALK, MovementId.STEP_UP, MovementId.WALK_OFF -> DecisionPrice.FREE
 			else -> DecisionPrice(difficulty = GROUNDED_ON_AIR_EDGE_DIFFICULTY)
 		}
-		val heading = decision as? TrajectoryDecision.Heading ?: return grounded
-		if (heading.delayFrames == null) return grounded
+		// A turn costs time the plan has to pay for; otherwise the search happily strings
+		// two 90° corners together because walking them is priced as if the heading were free.
+		val turn = DecisionPrice(ticks = turnTicks(decision, context))
+		val heading = decision as? TrajectoryDecision.Heading ?: return grounded + turn
+		if (heading.delayFrames == null) return grounded + turn
 		val landable = context.landableAlong(heading.yaw) { landableAlong(context, it) }
-		return grounded + DecisionPrice(
+		return grounded + turn + DecisionPrice(
 			difficulty = if (landable) LAUNCH_HEADING_DIFFICULTY else BLIND_HEADING_DIFFICULTY,
 		)
+	}
+
+	private fun turnTicks(decision: TrajectoryDecision, context: DecisionContext): Double {
+		val yaw = when (decision) {
+			is TrajectoryDecision.Heading -> decision.yaw
+			is TrajectoryDecision.Walk -> bearingBetween(context.body.stance.center(), context.edge.to.center())
+			else -> return 0.0
+		}
+		val error = abs(Rotation.wrap(yaw - context.body.state.rotation.yaw))
+		return TURN_TICKS_WEIGHT * (error / 180.0)
 	}
 
 	private fun landableAlong(context: DecisionContext, bearing: Double): Boolean {
@@ -333,6 +346,9 @@ object WalkMovement : Movement {
 	private const val LAUNCH_HEADING_DIFFICULTY = 0.45
 
 	private const val BLIND_HEADING_DIFFICULTY = 0.95
+
+	/** Ticks charged per 180° of heading change, in [DecisionPrice.ticks]. */
+	private const val TURN_TICKS_WEIGHT = 0.5
 
 	private const val GROUNDED_ON_AIR_EDGE_DIFFICULTY = 0.2
 }

@@ -305,6 +305,21 @@ function M.is_sprint_allowed()
     return API:isSprintAllowed()
 end
 
+--- Rotation profile: degrees per tick, degrees per tick squared, noise, mode ("Sync" or "Lock").
+--- Defaults to the Human preset (40, 80, 2.5). Pass Instant values (180, 360, 0) for the old snapping behaviour.
+function M.set_rotation_profile(turn_speed, turn_acceleration, turn_noise, mode)
+    API:setRotationProfile(turn_speed, turn_acceleration, turn_noise, mode)
+end
+
+function M.get_rotation_profile()
+    return {
+        turnSpeed = API:getTurnSpeed(),
+        turnAcceleration = API:getTurnAcceleration(),
+        turnNoise = API:getTurnNoise(),
+        mode = API:getRotationMode(),
+    }
+end
+
 -- callbacks ------------------------------------------------------------
 
 local function runnable(fn)

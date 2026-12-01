@@ -331,10 +331,12 @@ class PathingSession internal constructor(
 	internal fun SafeContext.liveProfile(): PlayerPhysicsProfile {
 		val cached = liveProfileCache
 		if (cached != null && liveProfileAge == player.tickCount) return cached
-		return PlayerPhysicsProfile.capture(player).planned(request.pathingConfig).also {
-			liveProfileCache = it
-			liveProfileAge = player.tickCount
-		}
+		return PlayerPhysicsProfile.capture(player)
+			.planned(request.pathingConfig, request.rotationConfig.turnSpeed)
+			.also {
+				liveProfileCache = it
+				liveProfileAge = player.tickCount
+			}
 	}
 
 	private fun assertClientThread() {

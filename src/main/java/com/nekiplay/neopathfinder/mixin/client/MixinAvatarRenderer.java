@@ -23,8 +23,8 @@ public abstract class MixinAvatarRenderer {
     )
     private void neopathfinder$rotateAvatar(Avatar entity, AvatarRenderState state, float partialTick, CallbackInfo ci) {
         if (!(entity instanceof LocalPlayer)) return;
-        Float yaw = RotationManager.INSTANCE.getHeadYaw();
-        Float pitch = RotationManager.INSTANCE.getHeadPitch();
+        Float yaw = RotationManager.INSTANCE.getRenderHeadYaw();
+        Float pitch = RotationManager.INSTANCE.getRenderHeadPitch();
         if (yaw == null) return;
         float body = RotationManager.INSTANCE.getVisibleBodyYaw();
         if (Float.isNaN(body)) body = yaw;

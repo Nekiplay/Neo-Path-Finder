@@ -2,7 +2,9 @@ package com.nekiplay.neopathfinder.command;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.StringReader;
+import com.lambda.config.blocks.RotationConfig;
 import com.mojang.brigadier.arguments.ArgumentType;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -32,7 +34,8 @@ import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
  * {@code /path x y z} — walk to the given coordinates (relative {@code ~} / {@code ~n} supported).
  * Waypoint mode: {@code /path add x y z} … then {@code /path start} walks through them in order.
  * Also exposes {@code /path goto}, {@code /path stop|cancel}, {@code /path clear},
- * {@code /path list}, {@code /path stats} and {@code /path find <block>}.
+ * {@code /path list}, {@code /path stats}, {@code /path find <block>}, and the turn profile knobs
+ * {@code /path config} / {@code /path preset smooth|fast|instant}.
  */
 public final class PathCommand {
 
@@ -94,6 +97,39 @@ public final class PathCommand {
                     printStats();
                     return 1;
                 }))
+                .then(literal("config")
+                        .executes(context -> {
+                            printConfig();
+                            return 1;
+                        })
+                        .then(literal("reset").executes(context -> resetConfig()))
+                        .then(literal("sprint")
+                                .executes(context -> setSprint(!PathAPI.isSprintAllowed()))
+                                .then(argument("state", StringArgumentType.word())
+                                        .executes(context -> setSprint(StringArgumentType.getString(context, "state")))))
+                        .then(literal("food")
+                                .executes(context -> setSaveFood(!PathAPI.isSaveFoodSaving()))
+                                .then(argument("state", StringArgumentType.word())
+                                        .executes(context -> setSaveFood(StringArgumentType.getString(context, "state")))))
+                        .then(argument("turnSpeed", DoubleArgumentType.doubleArg(0.0))
+                                .then(argument("turnAcceleration", DoubleArgumentType.doubleArg(0.0))
+                                        .then(argument("turnNoise", DoubleArgumentType.doubleArg(0.0))
+                                                .executes(context -> applyRotationProfile(context, "Sync"))
+                                                .then(argument("mode", StringArgumentType.word())
+                                                        .executes(context -> applyRotationProfile(context,
+                                                                StringArgumentType.getString(context, "mode"))))))))
+                .then(literal("preset")
+                        .executes(context -> {
+                            printConfig();
+                            Logger.sendMessage("[Path] Presets: smooth|human (40/80/2.5), fast|steady (70/140/1.0), instant (180/360/0, old behaviour).");
+                            return 1;
+                        })
+                        .then(literal("smooth").executes(context -> applyRotationProfile(RotationConfig.Human.INSTANCE)))
+                        .then(literal("human").executes(context -> applyRotationProfile(RotationConfig.Human.INSTANCE)))
+                        .then(literal("fast").executes(context -> applyRotationProfile(RotationConfig.Steady.INSTANCE)))
+                        .then(literal("steady").executes(context -> applyRotationProfile(RotationConfig.Steady.INSTANCE)))
+                        .then(literal("instant").executes(context -> applyRotationProfile(RotationConfig.Instant.INSTANCE))))
+
                 .then(literal("find").then(argument("block", StringArgumentType.greedyString())
                         .executes(PathCommand::executeFind)))
                 // Bare "/path x y z" — same as goto.
@@ -198,6 +234,84 @@ public final class PathCommand {
     /* ------------------------------------------------------------------ */
     /* Formatting                                                          */
     /* ------------------------------------------------------------------ */
+
+    private static void printConfig() {
+        RotationConfig profile = PathAPI.getRotationProfile();
+        Logger.sendMessage(String.format(Locale.ROOT,
+                "[Path] turn: speed=%.1f°/tick accel=%.1f°/tick² noise=%.1f° mode=%s",
+                profile.getTurnSpeed(), profile.getTurnAcceleration(), profile.getTurnNoise(),
+                profile.getRotationMode().getDisplayName()));
+        Logger.sendMessage("[Path] sprint=" + (PathAPI.isSprintAllowed() ? "on" : "off")
+                + ", saveFood=" + (PathAPI.isSaveFoodSaving() ? "on" : "off"));
+    }
+
+    private static int resetConfig() {
+        PathAPI.setRotationProfile(RotationConfig.Human.INSTANCE);
+        PathAPI.setSprintAllowed(true);
+        PathAPI.setSaveFood(true);
+        printConfig();
+        Logger.sendMessage("[Path] Config reset to defaults; applies to the next path.");
+        return 1;
+    }
+
+    private static int setSprint(boolean allowed) {
+        PathAPI.setSprintAllowed(allowed);
+        printConfig();
+        Logger.sendMessage("[Path] Sprint " + (allowed ? "enabled" : "disabled") + "; applies to the next path.");
+        return 1;
+    }
+
+    private static int setSprint(String token) {
+        Boolean state = parseState(token);
+        return state == null ? 0 : setSprint(state);
+    }
+
+    private static int setSaveFood(boolean save) {
+        PathAPI.setSaveFood(save);
+        printConfig();
+        Logger.sendMessage("[Path] Save food " + (save ? "enabled (no sprinting, jump penalty)" : "disabled")
+                + "; applies to the next path.");
+        return 1;
+    }
+
+    private static int setSaveFood(String token) {
+        Boolean state = parseState(token);
+        return state == null ? 0 : setSaveFood(state);
+    }
+
+    private static Boolean parseState(String token) {
+        return switch (token.toLowerCase(Locale.ROOT)) {
+            case "on", "true", "yes", "1" -> Boolean.TRUE;
+            case "off", "false", "no", "0" -> Boolean.FALSE;
+            default -> {
+                Logger.sendError("[Path] Expected on or off, got: " + token);
+                yield null;
+            }
+        };
+    }
+
+    private static int applyRotationProfile(CommandContext<FabricClientCommandSource> context, String mode) {
+        try {
+            PathAPI.setRotationProfile(
+                    DoubleArgumentType.getDouble(context, "turnSpeed"),
+                    DoubleArgumentType.getDouble(context, "turnAcceleration"),
+                    DoubleArgumentType.getDouble(context, "turnNoise"),
+                    mode);
+        } catch (IllegalArgumentException e) {
+            Logger.sendError("[Path] " + e.getMessage());
+            return 0;
+        }
+        printConfig();
+        Logger.sendMessage("[Path] Applies to the next path; /path config reset restores the smooth default.");
+        return 1;
+    }
+
+    private static int applyRotationProfile(RotationConfig profile) {
+        PathAPI.setRotationProfile(profile);
+        printConfig();
+        Logger.sendMessage("[Path] Applies to the next path.");
+        return 1;
+    }
 
     private static void printStats() {
         Telemetry telemetry = PathAPI.getTelemetry();

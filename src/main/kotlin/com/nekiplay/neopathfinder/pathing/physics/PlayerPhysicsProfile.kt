@@ -36,10 +36,24 @@ data class PlayerPhysicsProfile(
 	val useItemSpeed: Float = Vanilla.USING_ITEM_SPEED_FACTOR,
 	val look: MouseLook? = null,
 	val blockReach: Double = Vanilla.BLOCK_REACH,
+	/** Hard ceiling on a single tick's rotation change; the plan and its replay must agree. */
+	val turnLimitDegreesPerTick: Double = Double.POSITIVE_INFINITY,
 ) {
 	val swimHeight: Double get() = if (standingEyeHeight < Vanilla.SWIM_HEIGHT) 0.0 else Vanilla.SWIM_HEIGHT
 
-	fun turn(from: Rotation, requested: Rotation?): Rotation = requested?.let { look?.nearest(from, it) ?: it } ?: from
+	fun turn(from: Rotation, requested: Rotation?): Rotation {
+		val target = requested ?: return from
+		val limited = limitTurn(from, target)
+		return look?.nearest(from, limited) ?: limited
+	}
+
+	/** Clamps a single tick's yaw and pitch change to [turnLimitDegreesPerTick]. */
+	private fun limitTurn(from: Rotation, to: Rotation): Rotation {
+		if (!turnLimitDegreesPerTick.isFinite()) return to
+		val yaw = Rotation.wrap(to.yaw - from.yaw).coerceIn(-turnLimitDegreesPerTick, turnLimitDegreesPerTick)
+		val pitch = (to.pitch - from.pitch).coerceIn(-turnLimitDegreesPerTick, turnLimitDegreesPerTick)
+		return Rotation(from.yaw + yaw, from.pitch + pitch)
+	}
 
 	fun turnBetween(from: Rotation, to: Rotation) = Rotation(Rotation.wrap(to.yaw - from.yaw), to.pitch - from.pitch)
 
@@ -65,6 +79,8 @@ data class PlayerPhysicsProfile(
 				canDrown == other.canDrown &&
 				useItemSpeed == other.useItemSpeed &&
 				look == other.look &&
+				(turnLimitDegreesPerTick == other.turnLimitDegreesPerTick ||
+						turnLimitDegreesPerTick.closeTo(other.turnLimitDegreesPerTick)) &&
 				blockReach.closeTo(other.blockReach)
 
 	private fun Double.closeTo(other: Double): Boolean =
