@@ -103,7 +103,6 @@ public abstract class MixinClientPlayerEntity {
                 belowState,
                 belowState.getBlock().getFriction(),
                 self.jumpTriggerTime);
-            neopathfinder$LOG.info(line);
             // Keep the ticks that led to a flag, so a setback arrives with its context.
             com.nekiplay.neopathfinder.pathing.debug.ServerCorrections.INSTANCE.note(line);
         }

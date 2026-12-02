@@ -31,13 +31,11 @@ public abstract class MixinLivingEntityRenderer {
     private void neopathfinder$afterExtract(LivingEntity entity, LivingEntityRenderState state, float partialTick, CallbackInfo ci) {
         if (entity instanceof LocalPlayer player) {
             Float yaw = RotationManager.INSTANCE.getRenderHeadYaw();
-            Float pitch = RotationManager.INSTANCE.getRenderHeadPitch();
             if (yaw != null) {
                 // The model reads the render state, not the entity, so force the
                 // final values here as well. yRot is head-relative-to-body.
                 state.bodyRot = yaw;
                 state.yRot = 0.0f;
-                if (pitch != null) state.xRot = pitch;
             }
             RotationManager.INSTANCE.endRenderExtract(player);
         }

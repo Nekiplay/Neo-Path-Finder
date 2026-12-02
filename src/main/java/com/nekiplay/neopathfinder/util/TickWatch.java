@@ -69,35 +69,7 @@ public final class TickWatch {
             ticks = 0;
             return;
         }
-        double seconds = (now - windowStart) / 1_000_000_000.0;
-        long total = Egress.total();
-        long moves = Egress.moves();
-        long rotations = Egress.rotations();
-        if (seconds > 0.0) {
-            LOG.info(
-                "egress: {}/s packets, {}/s moves, {}/s rotations, {}/s ticks, {} planner threads",
-                Math.round((total - lastTotal) / seconds),
-                Math.round((moves - lastMoves) / seconds),
-                Math.round((rotations - lastRotations) / seconds),
-                Math.round(ticks / seconds),
-                plannerThreads());
-            LOG.info(
-                "egress detail: {}/s tick ends, busiest senders {}",
-                Math.round((Egress.tickEnds() - lastTickEnds) / seconds),
-                Egress.drainTypes());
-        }
-        lastTickEnds = Egress.tickEnds();
-        lastTotal = total;
-        lastMoves = moves;
-        lastRotations = rotations;
         windowStart = now;
-        Runtime runtime = Runtime.getRuntime();
-        long usedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L);
-        long maxMb = runtime.maxMemory() / (1024L * 1024L);
-        LOG.info(
-            "tick health: worst tick {} ms, worst gap {} ms, worst burst {} ticks, worst submit {} ms over {} ticks, planner threads {}, heap {} of {} MB, gc {} ms in {} pauses",
-            worstTick / 1_000_000L, worstGap / 1_000_000L, worstBurst, worstSubmit / 1_000_000L, ticks,
-            plannerThreads(), usedMb, maxMb, gcMillis() - lastGcMillis, gcCount() - lastGcCount);
         lastGcMillis = gcMillis();
         lastGcCount = gcCount();
         worstTick = 0L;

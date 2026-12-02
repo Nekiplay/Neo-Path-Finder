@@ -26,12 +26,6 @@ private const val HEAD_MAX_STEP_DEGREES = 25f
 /** Ignore sub-degree head corrections; they are invisible and only add jitter. */
 private const val HEAD_DEADBAND_DEGREES = 1.5f
 
-private const val PITCH_FOLLOW = 0.4f
-
-private const val PITCH_MAX_STEP_DEGREES = 10f
-
-private const val PITCH_DEADBAND_DEGREES = 0.75f
-
 object RotationManager {
 	private var leaseOwner: Any? = null
 	private var vanillaOverridePredicate: (() -> Boolean)? = null
@@ -151,11 +145,6 @@ object RotationManager {
 	val renderHeadYaw: Float?
 		get() = if (yawRequest == null) null else if (visibleHeadYaw.isNaN()) activeRotation.yawF else visibleHeadYaw
 
-	/** Smoothed pitch for the rendered model, or null when nothing is being rotated. */
-	@JvmStatic
-	val renderHeadPitch: Float?
-		get() = if (yawRequest == null) null else if (visiblePitch.isNaN()) activeRotation.pitchF else visiblePitch
-
 	/** Pitch the server should see, or null to use the camera pitch. */
 	@JvmStatic
 	val headPitch: Float?
@@ -233,8 +222,6 @@ object RotationManager {
 	fun applyVisibleRotation(player: net.minecraft.client.player.LocalPlayer) {
 		if (yawRequest == null) return
 		val head = smoothVisibleHead(player.yHeadRot, activeRotation.yawF)
-		// Pitch is the camera in first person, so it is only smoothed in the render extract.
-		smoothVisiblePitch(player.xRot, activeRotation.pitchF)
 		updateVisibleBody(player)
 		player.yHeadRot = head
 		player.yBodyRot = visibleBodyYaw
@@ -246,8 +233,6 @@ object RotationManager {
 	private var previousVisibleBodyYaw = Float.NaN
 	private var visibleHeadYaw = Float.NaN
 	private var previousVisibleHeadYaw = Float.NaN
-	private var visiblePitch = Float.NaN
-	private var previousVisiblePitch = Float.NaN
 	/** Body follows the movement direction with lambda's 0.3 lerp, head looks at the path. */
 	private fun updateVisibleBody(player: net.minecraft.client.player.LocalPlayer) {
 		// Follow the smoothed head, not the packet yaw, or the body snaps ahead of the visible head.
@@ -290,23 +275,9 @@ object RotationManager {
 		return visibleHeadYaw
 	}
 
-	private fun smoothVisiblePitch(current: Float, target: Float): Float {
-		if (visiblePitch.isNaN()) {
-			visiblePitch = current
-			previousVisiblePitch = current
-		}
-		val delta = target - visiblePitch
-		previousVisiblePitch = visiblePitch
-		if (kotlin.math.abs(delta) <= PITCH_DEADBAND_DEGREES) return visiblePitch
-		visiblePitch += net.minecraft.util.Mth.clamp(delta * PITCH_FOLLOW, -PITCH_MAX_STEP_DEGREES, PITCH_MAX_STEP_DEGREES)
-		return visiblePitch
-	}
-
 	private var renderSaved = false
 	private var savedYRot = 0f
 	private var savedYRotO = 0f
-	private var savedXRot = 0f
-	private var savedXRotO = 0f
 	private var savedYHeadRot = 0f
 	private var savedYHeadRotO = 0f
 	private var savedYBodyRot = 0f
@@ -322,8 +293,6 @@ object RotationManager {
 		if (yawRequest == null) return false
 		savedYRot = player.yRot
 		savedYRotO = player.yRotO
-		savedXRot = player.xRot
-		savedXRotO = player.xRotO
 		savedYHeadRot = player.yHeadRot
 		savedYHeadRotO = player.yHeadRotO
 		savedYBodyRot = player.yBodyRot
@@ -331,13 +300,9 @@ object RotationManager {
 		renderSaved = true
 
 		val yaw = if (visibleHeadYaw.isNaN()) activeRotation.yawF else visibleHeadYaw
-		val pitch = if (visiblePitch.isNaN()) activeRotation.pitchF else visiblePitch
 		val yawPrev = if (previousVisibleHeadYaw.isNaN()) yaw else previousVisibleHeadYaw
-		val pitchPrev = if (previousVisiblePitch.isNaN()) pitch else previousVisiblePitch
 		val body = if (visibleBodyYaw.isNaN()) yaw else visibleBodyYaw
 		// yRot is the actual camera; only the transient extract view is redirected.
-		player.xRot = pitch
-		player.xRotO = pitchPrev
 		player.yHeadRot = yaw
 		player.yHeadRotO = yawPrev
 		player.yBodyRot = body
@@ -351,8 +316,6 @@ object RotationManager {
 		renderSaved = false
 		player.yRot = savedYRot
 		player.yRotO = savedYRotO
-		player.xRot = savedXRot
-		player.xRotO = savedXRotO
 		player.yHeadRot = savedYHeadRot
 		player.yHeadRotO = savedYHeadRotO
 		player.yBodyRot = savedYBodyRot
@@ -367,8 +330,6 @@ object RotationManager {
 		previousVisibleBodyYaw = Float.NaN
 		visibleHeadYaw = Float.NaN
 		previousVisibleHeadYaw = Float.NaN
-		visiblePitch = Float.NaN
-		previousVisiblePitch = Float.NaN
 		hand.rest()
 		// A camera left on the path rotation is the one thing that must never survive a
 		// stop: if the tick that carried it never reached its tail, put it back here.
