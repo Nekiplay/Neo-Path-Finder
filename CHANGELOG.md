@@ -23,6 +23,7 @@
 
 ### Fixes
 - Sharp corners no longer undershoot: the look-ahead corner cut only applies between 15° and 60° of yaw error (above that it aimed past the bend, into the wall), the walk now stops pivoting at 90° instead of 135°, and `Turning` lands exactly on the requested yaw whenever the remaining angle fits in one tick, so `MouseHand` braking no longer leaves a few degrees of error that stalls the turn.
+- Terrain that has already streamed in is readable by the planner regardless of the configured search distance, and the admitted set is rescanned every 10 ticks instead of only when the player crosses a chunk border. Streamed-in chunks that arrived while standing still are now picked up, so a plan that reaches its tape end short of the goal no longer waits for terrain it can already see; re-issuing `/path` used to be the only way to make it resume.
 - Neo jumps are disabled while the turn cap is below 90°/tick. They need 90° in one tick, and a human-rate profile cannot deliver that. Set `setRotationProfile(180, 360, 0, "Sync")` to restore them.
 
 ## v1.1.1 (2026-08-07)

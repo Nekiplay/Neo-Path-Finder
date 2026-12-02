@@ -47,9 +47,11 @@ internal class MinecraftTerrainSource(
 	private var admittedX = Int.MIN_VALUE
 	private var admittedZ = Int.MIN_VALUE
 	private var admittedRadius = Int.MIN_VALUE
+	private var admissionAge = 0
 
 	init {
-		forEachLiveChunk { chunkX, chunkZ -> if (mayLoad(chunkX, chunkZ)) admitted.add(PathingChunk.key(chunkX, chunkZ)) }
+		// Anything already streamed in is readable, whether it sits inside [searchDistance] or not.
+		forEachLiveChunk { chunkX, chunkZ -> admitted.add(PathingChunk.key(chunkX, chunkZ)) }
 	}
 
 	private fun sections(chunkX: Int, chunkZ: Int): Array<LevelChunkSection>? {
@@ -60,6 +62,11 @@ internal class MinecraftTerrainSource(
 
 	override fun isReadable(chunkX: Int, chunkZ: Int): Boolean = sections(chunkX, chunkZ) != null
 
+	/**
+	 * Chunks the planner may *wait* for. Waiting is what costs seconds, so it stays bounded by
+	 * [searchDistance]; terrain that is already loaded is admitted across the whole view distance
+	 * by [admissions], because reading it costs nothing extra.
+	 */
 	override fun mayLoad(chunkX: Int, chunkZ: Int): Boolean {
 		val radius = minOf(searchDistance, viewDistance)
 		val dx = maxOf(0, abs(chunkX - playerChunkX) - Vanilla.CHUNK_FILTER_EDGE_MARGIN).toLong()
@@ -69,17 +76,28 @@ internal class MinecraftTerrainSource(
 
 	override fun admits(chunkX: Int, chunkZ: Int): Boolean = PathingChunk.key(chunkX, chunkZ) in admitted || mayLoad(chunkX, chunkZ)
 
+	/**
+	 * Admits chunks that are already loaded. Two details matter here: the horizon is the view
+	 * distance, not [searchDistance], and the scan repeats on a timer. Chunks finish streaming in
+	 * while the player stands still, and a goal that only becomes readable after a moment of waiting
+	 * must be admitted without waiting for the player to cross a chunk border — otherwise a held
+	 * plan never sees the terrain it is waiting for and only a fresh `/path` (which rebuilds this
+	 * source) can find it.
+	 */
 	override fun admissions(admit: (chunkX: Int, chunkZ: Int) -> Unit) {
-		val radius = minOf(searchDistance, viewDistance)
+		val radius = viewDistance
 		val centerX = playerChunkX
 		val centerZ = playerChunkZ
-		if (centerX == admittedX && centerZ == admittedZ && radius == admittedRadius) return
+		val moved = centerX != admittedX || centerZ != admittedZ || radius != admittedRadius
+		admissionAge++
+		if (!moved && admissionAge < ADMISSION_RESCAN_TICKS) return
+		admissionAge = 0
 		admittedX = centerX
 		admittedZ = centerZ
 		admittedRadius = radius
 		val reach = radius + Vanilla.CHUNK_FILTER_EDGE_MARGIN
 		for (chunkX in centerX - reach..centerX + reach) for (chunkZ in centerZ - reach..centerZ + reach) {
-			if (PathingChunk.key(chunkX, chunkZ) in admitted || !mayLoad(chunkX, chunkZ)) continue
+			if (PathingChunk.key(chunkX, chunkZ) in admitted) continue
 			if (chunkManager.getChunk(chunkX, chunkZ, ChunkStatus.FULL, false) != null) admit(chunkX, chunkZ)
 		}
 	}
@@ -212,6 +230,7 @@ internal class MinecraftTerrainSource(
 	companion object {
 		const val DETACHED_CHUNKS = 1024
 		private const val PALETTE_SCAN_LIMIT = 256
+		private const val ADMISSION_RESCAN_TICKS = 10
 		private const val TRACKING_RADIUS = 24.0
 		private const val PLAYER_CLEARANCE = 0.3
 		private const val SUPPORT_PROBE = 0.2
