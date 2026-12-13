@@ -94,6 +94,7 @@ object RotationManager {
 		// facing all run after this point.
 		val request = yawRequest ?: return
 		val player = Lambda.mc.player ?: return
+		silentLocked = request.rotationConfig.rotationMode == RotationMode.Lock
 		if (!silentSaved) {
 			// The request only appeared during InputUpdate, so the camera was never saved.
 			silentSaved = true
@@ -149,6 +150,18 @@ object RotationManager {
 	@JvmStatic
 	val headPitch: Float?
 		get() = tickMovementPitch()
+
+	/**
+	 * Body target for vanilla tickHeadTurn. Lock already has the real camera on the
+	 * path, so vanilla must compute the body turn from actual movement instead.
+	 */
+	@JvmStatic
+	fun getBodyTargetYaw(): Float? {
+		val request = yawRequest ?: return null
+		if (request.rotationConfig.rotationMode == RotationMode.Lock) return null
+		return if (request.yaw != null) activeRotation.yawF else null
+	}
+
 	fun lease(owner: Any) { leaseOwner = owner }
 	fun release(owner: Any) {
 		if (leaseOwner !== owner) return
@@ -157,6 +170,7 @@ object RotationManager {
 	}
 
 	private var silentSaved = false
+	private var silentLocked = false
 	private var savedYaw = 0f
 	private var savedPitch = 0f
 	private var savedHeadYaw = 0f
@@ -167,6 +181,10 @@ object RotationManager {
 	 * one movement tick, then restores the camera. Vanilla movement is computed
 	 * from the body yaw, so the path input stays body-relative, while the player
 	 * never sees the camera snap: lambda's silent rotation.
+	 * <p>
+	 * [RotationMode.Lock] keeps the same silent body handling but leaves the
+	 * camera on [activeRotation] at the end of the tick, so the real view follows
+	 * the path while movement still reads the body yaw.
 	 */
 	@JvmStatic
 	fun beginSilentTick() {
@@ -176,6 +194,7 @@ object RotationManager {
 		// sent afterwards agree. Freezing on a read would catch the previous rotation.
 		freezeTick()
 		val request = yawRequest ?: return
+		silentLocked = request.rotationConfig.rotationMode == RotationMode.Lock
 		if (silentSaved) return
 		silentSaved = true
 		savedYaw = player.yRot
@@ -187,8 +206,8 @@ object RotationManager {
 		if (request.yaw != null) {
 			// The body really points at the path rotation for this tick, like lambda's
 			// silent rotation: vanilla movement, the jump impulse and every collision
-			// facing then agree with the yaw the packet carries. The camera is restored
-			// in endSilentTick before anything renders, so the tester sees no snap.
+			// facing then agree with the yaw the packet carries. Sync restores the
+			// camera in endSilentTick before anything renders; Lock keeps it there.
 			player.yRot = activeRotation.yawF
 			player.yHeadRot = activeRotation.yawF
 			player.yBodyRot = activeRotation.yawF
@@ -200,14 +219,25 @@ object RotationManager {
 	fun endSilentTick() {
 		if (!silentSaved) return
 		silentSaved = false
+		val locked = silentLocked
+		silentLocked = false
 		val player = Lambda.mc.player ?: return
-		player.yRot = savedYaw
-		player.xRot = savedPitch
+		if (!locked) {
+			// Silent/Sync: the camera must stay where the player left it.
+			player.yRot = savedYaw
+			player.xRot = savedPitch
+		}
 		if (yawRequest != null) {
-			// Keep the visible head/body turned after the camera is restored:
-			// this is what F5 shows during silent rotation.
+			// Head follows the path immediately. Under Lock the body starts from its
+			// previous tick and is advanced by vanilla's 0.3 lerp, so the model turns
+			// like a real player instead of snapping level with the camera.
 			player.yHeadRot = activeRotation.yawF
-			player.yBodyRot = activeRotation.yawF
+			player.yBodyRot = if (locked) savedBodyYaw else activeRotation.yawF
+		} else if (locked) {
+			// Lock already moved the real view. Keep the head on the camera, but let
+			// the body keep its previous yaw and settle with vanilla smoothing.
+			player.yHeadRot = player.yRot
+			player.yBodyRot = savedBodyYaw
 		} else {
 			player.yHeadRot = savedHeadYaw
 			player.yBodyRot = savedBodyYaw
@@ -233,8 +263,15 @@ object RotationManager {
 	private var previousVisibleBodyYaw = Float.NaN
 	private var visibleHeadYaw = Float.NaN
 	private var previousVisibleHeadYaw = Float.NaN
-	/** Body follows the movement direction with lambda's 0.3 lerp, head looks at the path. */
+	/** Silent/Sync: body follows movement with lambda's 0.3 lerp. Lock uses vanilla body lag. */
 	private fun updateVisibleBody(player: net.minecraft.client.player.LocalPlayer) {
+		if (yawRequest?.rotationConfig?.rotationMode == RotationMode.Lock) {
+			// Lock moves the real view, so the body needs no separate aim: vanilla
+			// tickHeadTurn has already advanced it from the previous tick by 0.3.
+			previousVisibleBodyYaw = player.yBodyRotO
+			visibleBodyYaw = player.yBodyRot
+			return
+		}
 		// Follow the smoothed head, not the packet yaw, or the body snaps ahead of the visible head.
 		val head = if (visibleHeadYaw.isNaN()) activeRotation.yawF else visibleHeadYaw
 		var renderYaw = if (visibleBodyYaw.isNaN()) player.yBodyRot else visibleBodyYaw
@@ -286,7 +323,7 @@ object RotationManager {
 	/**
 	 * Lambda/Neo-Scripts style: expose the silent rotation to the renderer only
 	 * while LivingEntityRenderer extracts its render state, then restore the
-	 * camera so first person stays untouched.
+	 * camera for Silent/Sync. Lock already has the real camera on the path.
 	 */
 	@JvmStatic
 	fun beginRenderExtract(player: net.minecraft.client.player.LocalPlayer): Boolean {
@@ -331,8 +368,9 @@ object RotationManager {
 		visibleHeadYaw = Float.NaN
 		previousVisibleHeadYaw = Float.NaN
 		hand.rest()
-		// A camera left on the path rotation is the one thing that must never survive a
-		// stop: if the tick that carried it never reached its tail, put it back here.
+		// If the tick that carried the path never reached its tail, finish the
+		// silent restore here. Lock intentionally leaves the real camera where
+		// the path pointed it, because the player is already looking there.
 		if (silentSaved) endSilentTick()
 		frozenTick = false
 		frozenTickYaw = null

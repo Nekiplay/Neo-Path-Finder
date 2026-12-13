@@ -61,9 +61,13 @@ PathAPI.isPathing();          // executor currently following a segment
 PathAPI.getWaypoints();       // List<BlockPos>, traversal order
 PathAPI.getCurrentTarget();   // BlockPos or null
 PathAPI.getCurrentPosition(); // segment start, or null
-PathAPI.getLastTelemetry();   // PathfindingTelemetry (search/smoothing duration, nodes)
+PathAPI.getTelemetry();       // Telemetry (search/smoothing duration, nodes)
 PathAPI.setSprintAllowed(false);
-PathAPI.setRotationProfile(40.0, 80.0, 2.5, "Sync"); // turn°/tick, accel°/tick², noise°, mode Sync|Lock
+PathAPI.setSaveFood(false);    // any pathing knob has a setter + getter
+PathAPI.setOpenDoors(true);
+PathAPI.setCloseDoors(true);
+PathAPI.setRotationMode("Lock"); // Sync | Lock, applies on next start
+PathAPI.setRotationProfile(40.0, 80.0, 2.5, "Sync"); // turn°/tick, accel°/tick², noise°, mode
 PathAPI.onFinish(() -> { });  // fired once when the queue completes
 PathAPI.onFail(() -> { });    // fired once when a search/segment fails
 PathAPI.stop("reason");
@@ -100,6 +104,10 @@ pf.target()                    -- BlockPos table of the current node
 pf.waypoints()                 -- queued destinations
 pf.telemetry()                 -- last search: path_length, total_ms, expanded_nodes, ...
 pf.set_sprint(false)
+pf.set_save_food(false)        -- every pathing knob has set_/is_/get_
+pf.set_open_doors(true)
+pf.set_close_doors(true)
+pf.set_rotation_mode("Lock")   -- camera follows the path, physics stay silent
 pf.set_rotation_profile(40, 80, 2.5, "Sync")  -- turn°/tick, accel°, noise°, Sync|Lock
 pf.get_rotation_profile()                   -- {turnSpeed, turnAcceleration, turnNoise, mode}
 pf.set_planner_threads(4)                   -- 1..64 rollout threads for path search
@@ -107,7 +115,7 @@ pf.set_improver_threads(8)                  -- 1..64 rollout threads for the pla
 pf.set_baritone_cache(true)                 -- reuse Baritone .bcr chunk cache (default on)
 pf.set_search_distance(8)                   -- chunks searched for cached terrain
 pf.set_live_improver(true)                  -- keep improving the plan during execution
-pf.get_planning_settings()                  -- {threads, baritoneCache, searchDistance, liveImprover}
+pf.get_planning_settings()                  -- {threads, improverThreads, baritoneCache, searchDistance, liveImprover}
 pf.on_tick(function() end)     -- returns an unregister function
 pf.bind("net.minecraft.core.BlockPos")  -- any other class, via luajava
 ```

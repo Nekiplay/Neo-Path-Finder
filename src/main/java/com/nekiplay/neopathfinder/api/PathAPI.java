@@ -23,6 +23,7 @@ import net.minecraft.core.BlockPos;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -48,20 +49,15 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public final class PathAPI {
 
     private static final List<BlockPos> WAYPOINTS = new CopyOnWriteArrayList<>();
+
     private static final int MAX_PLANNER_THREADS = 64;
     private static final int MAX_SEARCH_DISTANCE = 64;
-
-    private static volatile boolean sprintAllowed = true;
-    private static volatile boolean saveFood = DefaultPathingConfig.INSTANCE.getSaveFood();
+    private static final Settings SETTINGS = new Settings();
+    private static final RotationSettings ROTATION_SETTINGS = new RotationSettings();
     private static volatile Runnable finishCallback;
-    private static volatile int plannerThreads = DefaultPathingConfig.INSTANCE.getPlannerThreads();
-    private static volatile int improverThreads = DefaultPathingConfig.INSTANCE.getImproverThreads();
     private static volatile Runnable failCallback;
     private static volatile boolean awaitingResult;
-    private static volatile RotationConfig rotationProfile = RotationConfig.Human.INSTANCE;
-    private static volatile boolean baritoneCache = DefaultPathingConfig.INSTANCE.getUseBaritoneCache();
-    private static volatile int searchDistance = DefaultPathingConfig.INSTANCE.getSearchDistance();
-    private static volatile boolean liveImprover = DefaultPathingConfig.INSTANCE.getLiveImprover();
+
     static {
         PathApiTicker.register();
     }
@@ -204,131 +200,448 @@ public final class PathAPI {
      * {@link #goTo(BlockPos)}; a running session keeps its submitted config.
      */
     public static void setSprintAllowed(boolean allowed) {
-        sprintAllowed = allowed;
+        SETTINGS.allowSprint = allowed;
     }
 
     public static boolean isSprintAllowed() {
-        return sprintAllowed;
+        return SETTINGS.allowSprint;
     }
 
     /**
-     * When {@code true} the planner avoids sprinting and pays a jump penalty, trading
-     * speed for hunger. Takes effect on the next path.
+     * Food preservation: when enabled the planner never sprints and jump costs
+     * are increased. Takes effect on the next start.
      */
-    public static void setSaveFood(boolean save) {
-        saveFood = save;
+    public static void setSaveFood(boolean saveFood) {
+        SETTINGS.saveFood = saveFood;
     }
 
+    public static boolean isSaveFood() {
+        return SETTINGS.saveFood;
+    }
+
+    /** Backwards-compatible alias for the command layer. */
     public static boolean isSaveFoodSaving() {
-        return saveFood;
+        return isSaveFood();
     }
 
-    /**
-     * Rollout threads used by the next path: one planner thread plus {@code threads - 1}
-     * worker threads. Results are collected in batch order, so the plan does not depend on
-     * the thread count, only the time it takes to find it.
-     */
+    public static void setAllowClimbing(boolean allow) {
+        SETTINGS.allowClimbing = allow;
+    }
+
+    public static boolean isAllowClimbing() {
+        return SETTINGS.allowClimbing;
+    }
+
+    public static void setAllowSwimming(boolean allow) {
+        SETTINGS.allowSwimming = allow;
+    }
+
+    public static boolean isAllowSwimming() {
+        return SETTINGS.allowSwimming;
+    }
+
+    public static void setAllowDiving(boolean allow) {
+        SETTINGS.allowDiving = allow;
+    }
+
+    public static boolean isAllowDiving() {
+        return SETTINGS.allowDiving;
+    }
+
+    public static void setDiveSeconds(double seconds) {
+        SETTINGS.diveSeconds = seconds;
+    }
+
+    public static double getDiveSeconds() {
+        return SETTINGS.diveSeconds;
+    }
+
+    public static void setUnlimitedAir(boolean unlimited) {
+        SETTINGS.unlimitedAir = unlimited;
+    }
+
+    public static boolean isUnlimitedAir() {
+        return SETTINGS.unlimitedAir;
+    }
+
+    public static void setMaxJumpSpan(int blocks) {
+        SETTINGS.maxJumpSpan = blocks;
+    }
+
+    public static int getMaxJumpSpan() {
+        return SETTINGS.maxJumpSpan;
+    }
+
+    public static void setAllowNeoJumps(boolean allow) {
+        SETTINGS.allowNeoJumps = allow;
+    }
+
+    public static boolean isAllowNeoJumps() {
+        return SETTINGS.allowNeoJumps;
+    }
+
+    public static void setAllowSlimeBounces(boolean allow) {
+        SETTINGS.allowSlimeBounces = allow;
+    }
+
+    public static boolean isAllowSlimeBounces() {
+        return SETTINGS.allowSlimeBounces;
+    }
+
+    public static void setMaxBounceDrop(int blocks) {
+        SETTINGS.maxBounceDrop = blocks;
+    }
+
+    public static int getMaxBounceDrop() {
+        return SETTINGS.maxBounceDrop;
+    }
+
+    /** Enables opening doors that are on the route (and leasing the interact manager). */
+    public static void setOpenDoors(boolean open) {
+        SETTINGS.openDoors = open;
+    }
+
+    public static boolean isOpenDoors() {
+        return SETTINGS.openDoors;
+    }
+
+    public static void setCloseDoors(boolean close) {
+        SETTINGS.closeDoors = close;
+    }
+
+    public static boolean isCloseDoors() {
+        return SETTINGS.closeDoors;
+    }
+
+    public static void setAvoidFire(boolean avoid) {
+        SETTINGS.avoidFire = avoid;
+    }
+
+    public static boolean isAvoidFire() {
+        return SETTINGS.avoidFire;
+    }
+
+    public static void setAvoidCacti(boolean avoid) {
+        SETTINGS.avoidCacti = avoid;
+    }
+
+    public static boolean isAvoidCacti() {
+        return SETTINGS.avoidCacti;
+    }
+
+    public static void setSneakOnMagma(boolean sneak) {
+        SETTINGS.sneakOnMagma = sneak;
+    }
+
+    public static boolean isSneakOnMagma() {
+        return SETTINGS.sneakOnMagma;
+    }
+
+    public static void setAvoidLavaEdges(boolean avoid) {
+        SETTINGS.avoidLavaEdges = avoid;
+    }
+
+    public static boolean isAvoidLavaEdges() {
+        return SETTINGS.avoidLavaEdges;
+    }
+
+    public static void setAvoidMobs(boolean avoid) {
+        SETTINGS.avoidMobs = avoid;
+    }
+
+    public static boolean isAvoidMobs() {
+        return SETTINGS.avoidMobs;
+    }
+
+    public static void setIgnoreFallDamage(boolean ignore) {
+        SETTINGS.ignoreFallDamage = ignore;
+    }
+
+    public static boolean isIgnoreFallDamage() {
+        return SETTINGS.ignoreFallDamage;
+    }
+
+    public static void setFallDamageLimit(double limit) {
+        SETTINGS.fallDamageLimit = limit;
+    }
+
+    public static double getFallDamageLimit() {
+        return SETTINGS.fallDamageLimit;
+    }
+
+    public static void setGoalRadius(double radius) {
+        SETTINGS.goalRadius = radius;
+    }
+
+    public static double getGoalRadius() {
+        return SETTINGS.goalRadius;
+    }
+
+    public static void setTouchArrival(boolean touch) {
+        SETTINGS.touchArrival = touch;
+    }
+
+    public static boolean isTouchArrival() {
+        return SETTINGS.touchArrival;
+    }
+
+    public static void setTouchRestRadius(double radius) {
+        SETTINGS.touchRestRadius = radius;
+    }
+
+    public static double getTouchRestRadius() {
+        return SETTINGS.touchRestRadius;
+    }
+
+    public static void setWaypointArrival(ArrivalMode mode) {
+        if (mode != null) {
+            SETTINGS.waypointArrival = mode;
+        }
+    }
+
+    /** Accepts "STAND_STILL" / "WALK_THROUGH" (spaces, case ignored). */
+    public static void setWaypointArrival(String mode) {
+        if (mode != null && !mode.trim().isEmpty()) {
+            setWaypointArrival(ArrivalMode.valueOf(mode.trim().replace(' ', '_').toUpperCase(Locale.ROOT)));
+        }
+    }
+
+    public static ArrivalMode getWaypointArrival() {
+        return SETTINGS.waypointArrival;
+    }
+
+    public static void setFrontierTicksPerBlock(double ticks) {
+        SETTINGS.frontierTicksPerBlock = ticks;
+    }
+
+    public static double getFrontierTicksPerBlock() {
+        return SETTINGS.frontierTicksPerBlock;
+    }
+
+    public static void setHorizonRunwayFrames(int frames) {
+        SETTINGS.horizonRunwayFrames = frames;
+    }
+
+    public static int getHorizonRunwayFrames() {
+        return SETTINGS.horizonRunwayFrames;
+    }
+
+    public static void setHorizonCommitFrames(int frames) {
+        SETTINGS.horizonCommitFrames = frames;
+    }
+
+    public static int getHorizonCommitFrames() {
+        return SETTINGS.horizonCommitFrames;
+    }
+
+    public static void setCoarseExpansionBudget(int nodes) {
+        SETTINGS.coarseExpansionBudget = nodes;
+    }
+
+    public static int getCoarseExpansionBudget() {
+        return SETTINGS.coarseExpansionBudget;
+    }
+
+    public static void setWindowExpansionBudget(int nodes) {
+        SETTINGS.windowExpansionBudget = nodes;
+    }
+
+    public static int getWindowExpansionBudget() {
+        return SETTINGS.windowExpansionBudget;
+    }
+
+    public static void setBootstrapDelayMillis(int millis) {
+        SETTINGS.bootstrapDelayMillis = millis;
+    }
+
+    public static int getBootstrapDelayMillis() {
+        return SETTINGS.bootstrapDelayMillis;
+    }
+
     public static void setPlannerThreads(int threads) {
         if (threads < 1 || threads > MAX_PLANNER_THREADS) {
             throw new IllegalArgumentException("planner threads must be 1.." + MAX_PLANNER_THREADS + ", got: " + threads);
         }
-        plannerThreads = threads;
+        SETTINGS.plannerThreads = threads;
     }
 
-    /**
-     * Rollout threads used while a published plan is still being improved, either during
-     * rehearsal before execution or live while the body walks. Independent of the planner
-     * threads so the improver can grind on a plan without starving path search.
-     */
+    public static int getPlannerThreads() {
+        return SETTINGS.plannerThreads;
+    }
+
     public static void setImproverThreads(int threads) {
         if (threads < 1 || threads > MAX_PLANNER_THREADS) {
             throw new IllegalArgumentException("improver threads must be 1.." + MAX_PLANNER_THREADS + ", got: " + threads);
         }
-        improverThreads = threads;
+        SETTINGS.improverThreads = threads;
     }
 
     public static int getImproverThreads() {
-        return improverThreads;
+        return SETTINGS.improverThreads;
     }
 
-    public static int getPlannerThreads() {
-        return plannerThreads;
+    public static void setUseBaritoneCache(boolean use) {
+        SETTINGS.useBaritoneCache = use;
     }
 
-    /**
-     * Reuses Baritone's on-disk chunk cache ({@code .bcr} regions) for the next path, so
-     * distant terrain does not have to be streamed before planning starts. Missing files
-     * are simply skipped.
-     */
+    public static boolean isUseBaritoneCache() {
+        return SETTINGS.useBaritoneCache;
+    }
+
+    /** Backwards-compatible aliases for the command layer. */
     public static void setBaritoneCacheAllowed(boolean allowed) {
-        baritoneCache = allowed;
+        setUseBaritoneCache(allowed);
     }
 
     public static boolean isBaritoneCacheAllowed() {
-        return baritoneCache;
+        return isUseBaritoneCache();
     }
 
-    /** How far the planner looks for known terrain in chunks, in chunks. */
     public static void setSearchDistance(int chunks) {
         if (chunks < 1 || chunks > MAX_SEARCH_DISTANCE) {
             throw new IllegalArgumentException("search distance must be 1.." + MAX_SEARCH_DISTANCE + ", got: " + chunks);
         }
-        searchDistance = chunks;
+        SETTINGS.searchDistance = chunks;
     }
 
     public static int getSearchDistance() {
-        return searchDistance;
+        return SETTINGS.searchDistance;
     }
 
-    /** Keeps refining a published plan while it is being executed. */
-    public static void setLiveImprover(boolean enabled) {
-        liveImprover = enabled;
+    public static void setDumpFailedPlans(boolean dump) {
+        SETTINGS.dumpFailedPlans = dump;
+    }
+
+    public static boolean isDumpFailedPlans() {
+        return SETTINGS.dumpFailedPlans;
+    }
+
+    public static void setDumpAllPlans(boolean dump) {
+        SETTINGS.dumpAllPlans = dump;
+    }
+
+    public static boolean isDumpAllPlans() {
+        return SETTINGS.dumpAllPlans;
+    }
+
+    public static void setLiveImprover(boolean live) {
+        SETTINGS.liveImprover = live;
     }
 
     public static boolean isLiveImprover() {
-        return liveImprover;
+        return SETTINGS.liveImprover;
     }
 
-    /**
-     * Replaces the rotation profile used by the next path. Units are degrees per tick
-     * and degrees per tick squared, matching the planner's turn model, so the plan can
-     * never contain a turn the executor cannot reproduce exactly.
-     * <p>
-     * Mode is {@code "Sync"} or {@code "Lock"} (case-insensitive).
-     * {@code "Silent"} is rejected: it nulls the movement yaw the executor steers by.
-     */
+    public static void setMaxFrames(int frames) {
+        SETTINGS.maxFrames = frames;
+    }
+
+    public static int getMaxFrames() {
+        return SETTINGS.maxFrames;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Rotation settings                                                    */
+    /* ------------------------------------------------------------------ */
+
+    /** "Sync" or "Lock"; applies on the next start. Silent cannot steer movement. */
+    public static void setRotationMode(RotationMode mode) {
+        if (mode == RotationMode.Silent) {
+            throw new IllegalArgumentException("rotation mode must be Sync or Lock, got: Silent");
+        }
+        if (mode != null) {
+            ROTATION_SETTINGS.rotationMode = mode;
+        }
+    }
+
+    public static void setRotationMode(String mode) {
+        if (mode == null || mode.trim().isEmpty()) {
+            return;
+        }
+        RotationMode parsed = RotationMode.valueOf(mode.trim().replace(' ', '_').toUpperCase(Locale.ROOT));
+        if (parsed == RotationMode.Silent) {
+            throw new IllegalArgumentException("rotation mode must be Sync or Lock, got: " + mode);
+        }
+        setRotationMode(parsed);
+    }
+
+    public static String getRotationMode() {
+        return ROTATION_SETTINGS.rotationMode.getDisplayName();
+    }
+
+    public static RotationMode getRotationModeValue() {
+        return ROTATION_SETTINGS.rotationMode;
+    }
+
+    public static String getRotationModeName() {
+        return ROTATION_SETTINGS.rotationMode.getDisplayName();
+    }
+
+    public static void setTurnSpeed(double degreesPerSecond) {
+        ROTATION_SETTINGS.turnSpeed = degreesPerSecond;
+    }
+
+    public static double getTurnSpeed() {
+        return ROTATION_SETTINGS.turnSpeed;
+    }
+
+    public static void setTurnAcceleration(double degreesPerSecondSquared) {
+        ROTATION_SETTINGS.turnAcceleration = degreesPerSecondSquared;
+    }
+
+    public static double getTurnAcceleration() {
+        return ROTATION_SETTINGS.turnAcceleration;
+    }
+
+    public static void setTurnNoise(double degrees) {
+        ROTATION_SETTINGS.turnNoise = degrees;
+    }
+
+    public static double getTurnNoise() {
+        return ROTATION_SETTINGS.turnNoise;
+    }
+
+    public static void setRotationKeepTicks(int ticks) {
+        ROTATION_SETTINGS.keepTicks = ticks;
+    }
+
+    public static int getRotationKeepTicks() {
+        return ROTATION_SETTINGS.keepTicks;
+    }
+
+    public static void setRotationDecayTicks(int ticks) {
+        ROTATION_SETTINGS.decayTicks = ticks;
+    }
+
+    public static int getRotationDecayTicks() {
+        return ROTATION_SETTINGS.decayTicks;
+    }
+
+    /** Replaces the rotation profile used by the next path. */
     public static void setRotationProfile(double turnSpeed, double turnAcceleration, double turnNoise, String mode) {
-        rotationProfile = new SmoothRotationConfig(
-                turnSpeed, turnAcceleration, turnNoise, parseRotationMode(mode), 0, 0);
+        setRotationProfile(new SmoothRotationConfig(
+                turnSpeed, turnAcceleration, turnNoise, parseRotationMode(mode), 0, 0));
     }
 
-    /** Uses an existing profile, for example {@code RotationConfig.Instant.INSTANCE}. */
+    /** Uses an existing profile, for example {@code RotationConfig.Human.INSTANCE}. */
     public static void setRotationProfile(RotationConfig profile) {
         if (profile == null) {
             throw new IllegalArgumentException("rotation profile must not be null");
         }
-        rotationProfile = profile;
+        if (profile.getRotationMode() == RotationMode.Silent) {
+            throw new IllegalArgumentException("rotation mode must be Sync or Lock, got: Silent");
+        }
+        RotationSettings next = new RotationSettings(profile);
+        ROTATION_SETTINGS.rotationMode = next.rotationMode;
+        ROTATION_SETTINGS.turnSpeed = next.turnSpeed;
+        ROTATION_SETTINGS.turnAcceleration = next.turnAcceleration;
+        ROTATION_SETTINGS.turnNoise = next.turnNoise;
+        ROTATION_SETTINGS.keepTicks = next.keepTicks;
+        ROTATION_SETTINGS.decayTicks = next.decayTicks;
     }
 
     public static RotationConfig getRotationProfile() {
-        return rotationProfile;
-    }
-
-    public static double getTurnSpeed() {
-        return rotationProfile.getTurnSpeed();
-    }
-
-    public static double getTurnAcceleration() {
-        return rotationProfile.getTurnAcceleration();
-    }
-
-    public static double getTurnNoise() {
-        return rotationProfile.getTurnNoise();
-    }
-
-    /** Current rotation mode name: {@code Sync} or {@code Lock}. */
-    public static String getRotationMode() {
-        return rotationProfile.getRotationMode().getDisplayName();
+        return new ApiRotationConfig();
     }
 
     private static RotationMode parseRotationMode(String mode) {
@@ -386,9 +699,9 @@ public final class PathAPI {
                 "PathAPI",
                 new ApiPathingConfig(),
                 DefaultPathingRenderConfig.INSTANCE,
-                rotationProfile);
-
+                new ApiRotationConfig());
     }
+
     private static BlockPos stanceToPos(Stance stance) {
         return new BlockPos(stance.getX(), stance.getY(), stance.getZ());
     }
@@ -430,55 +743,237 @@ public final class PathAPI {
     }
 
     /**
-     * Delegates every setting to {@link DefaultPathingConfig} except sprinting,
-     * which follows {@link PathAPI#setSprintAllowed(boolean)}.
+     * Immutable snapshot of the settings at the moment a route is started. A
+     * running session keeps the values it was submitted with, matching the
+     * existing sprint contract.
      */
     private static final class ApiPathingConfig implements PathingConfig {
 
-        private final PathingConfig base = DefaultPathingConfig.INSTANCE;
+        private final Settings s;
 
-        @Override public boolean getAllowSprint() { return sprintAllowed; }
-        @Override public boolean getSaveFood() { return saveFood; }
-        @Override public boolean getAllowClimbing() { return base.getAllowClimbing(); }
-        @Override public boolean getAllowSwimming() { return base.getAllowSwimming(); }
-        @Override public boolean getAllowDiving() { return base.getAllowDiving(); }
-        @Override public double getDiveSeconds() { return base.getDiveSeconds(); }
-        @Override public boolean getUnlimitedAir() { return base.getUnlimitedAir(); }
-        @Override public int getMaxJumpSpan() { return base.getMaxJumpSpan(); }
-        @Override public boolean getAllowNeoJumps() { return base.getAllowNeoJumps(); }
-        @Override public boolean getAllowSlimeBounces() { return base.getAllowSlimeBounces(); }
-        @Override public int getMaxBounceDrop() { return base.getMaxBounceDrop(); }
-        @Override public boolean getOpenDoors() { return base.getOpenDoors(); }
-        @Override public boolean getCloseDoors() { return base.getCloseDoors(); }
-        @Override public boolean getAvoidFire() { return base.getAvoidFire(); }
-        @Override public boolean getAvoidCacti() { return base.getAvoidCacti(); }
-        @Override public boolean getSneakOnMagma() { return base.getSneakOnMagma(); }
-        @Override public boolean getAvoidLavaEdges() { return base.getAvoidLavaEdges(); }
-        @Override public boolean getAvoidMobs() { return base.getAvoidMobs(); }
-        @Override public boolean getIgnoreFallDamage() { return base.getIgnoreFallDamage(); }
-        @Override public double getFallDamageLimit() { return base.getFallDamageLimit(); }
-        @Override public double getGoalRadius() { return base.getGoalRadius(); }
-        @Override public boolean getTouchArrival() { return base.getTouchArrival(); }
-        @Override public double getTouchRestRadius() { return base.getTouchRestRadius(); }
-        @Override public ArrivalMode getWaypointArrival() { return base.getWaypointArrival(); }
-        @Override public double getFrontierTicksPerBlock() { return base.getFrontierTicksPerBlock(); }
-        @Override public int getHorizonRunwayFrames() { return base.getHorizonRunwayFrames(); }
-        @Override public int getHorizonCommitFrames() { return base.getHorizonCommitFrames(); }
-        @Override public int getCoarseExpansionBudget() { return base.getCoarseExpansionBudget(); }
-        @Override public int getWindowExpansionBudget() { return base.getWindowExpansionBudget(); }
-        @Override public int getBootstrapDelayMillis() { return base.getBootstrapDelayMillis(); }
-        @Override public int getPlannerThreads() { return plannerThreads; }
-        @Override public int getImproverThreads() { return improverThreads; }
-        @Override public boolean getUseBaritoneCache() { return baritoneCache; }
-        @Override public int getSearchDistance() { return searchDistance; }
-        @Override public boolean getDumpFailedPlans() { return base.getDumpFailedPlans(); }
-        @Override public boolean getDumpAllPlans() { return base.getDumpAllPlans(); }
-        @Override public boolean getLiveImprover() { return liveImprover; }
-        @Override public int getMaxFrames() { return MotionConstraints.DEFAULT_MAX_FRAMES; }
+        private ApiPathingConfig() {
+            this.s = new Settings(SETTINGS);
+        }
+
+        @Override public boolean getAllowSprint() { return s.allowSprint; }
+        @Override public boolean getSaveFood() { return s.saveFood; }
+        @Override public boolean getAllowClimbing() { return s.allowClimbing; }
+        @Override public boolean getAllowSwimming() { return s.allowSwimming; }
+        @Override public boolean getAllowDiving() { return s.allowDiving; }
+        @Override public double getDiveSeconds() { return s.diveSeconds; }
+        @Override public boolean getUnlimitedAir() { return s.unlimitedAir; }
+        @Override public int getMaxJumpSpan() { return s.maxJumpSpan; }
+        @Override public boolean getAllowNeoJumps() { return s.allowNeoJumps; }
+        @Override public boolean getAllowSlimeBounces() { return s.allowSlimeBounces; }
+        @Override public int getMaxBounceDrop() { return s.maxBounceDrop; }
+        @Override public boolean getOpenDoors() { return s.openDoors; }
+        @Override public boolean getCloseDoors() { return s.closeDoors; }
+        @Override public boolean getAvoidFire() { return s.avoidFire; }
+        @Override public boolean getAvoidCacti() { return s.avoidCacti; }
+        @Override public boolean getSneakOnMagma() { return s.sneakOnMagma; }
+        @Override public boolean getAvoidLavaEdges() { return s.avoidLavaEdges; }
+        @Override public boolean getAvoidMobs() { return s.avoidMobs; }
+        @Override public boolean getIgnoreFallDamage() { return s.ignoreFallDamage; }
+        @Override public double getFallDamageLimit() { return s.fallDamageLimit; }
+        @Override public double getGoalRadius() { return s.goalRadius; }
+        @Override public boolean getTouchArrival() { return s.touchArrival; }
+        @Override public double getTouchRestRadius() { return s.touchRestRadius; }
+        @Override public ArrivalMode getWaypointArrival() { return s.waypointArrival; }
+        @Override public double getFrontierTicksPerBlock() { return s.frontierTicksPerBlock; }
+        @Override public int getHorizonRunwayFrames() { return s.horizonRunwayFrames; }
+        @Override public int getHorizonCommitFrames() { return s.horizonCommitFrames; }
+        @Override public int getCoarseExpansionBudget() { return s.coarseExpansionBudget; }
+        @Override public int getWindowExpansionBudget() { return s.windowExpansionBudget; }
+        @Override public int getBootstrapDelayMillis() { return s.bootstrapDelayMillis; }
+        @Override public int getPlannerThreads() { return s.plannerThreads; }
+        @Override public int getImproverThreads() { return s.improverThreads; }
+        @Override public boolean getUseBaritoneCache() { return s.useBaritoneCache; }
+        @Override public int getSearchDistance() { return s.searchDistance; }
+        @Override public boolean getDumpFailedPlans() { return s.dumpFailedPlans; }
+        @Override public boolean getDumpAllPlans() { return s.dumpAllPlans; }
+        @Override public boolean getLiveImprover() { return s.liveImprover; }
+        @Override public int getMaxFrames() { return s.maxFrames; }
 
         @Override
         public HazardRules getHazards() {
             return new HazardRules(getAvoidFire(), getAvoidCacti(), getSneakOnMagma(), getOpenDoors());
+        }
+    }
+
+    /** Rotation settings snapshot for one started route. */
+    private static final class ApiRotationConfig implements RotationConfig {
+
+        private final RotationSettings s;
+
+        private ApiRotationConfig() {
+            this.s = new RotationSettings(ROTATION_SETTINGS);
+        }
+
+        @Override public RotationMode getRotationMode() { return s.rotationMode; }
+        @Override public double getTurnSpeed() { return s.turnSpeed; }
+        @Override public double getTurnAcceleration() { return s.turnAcceleration; }
+        @Override public double getTurnNoise() { return s.turnNoise; }
+        @Override public int getKeepTicks() { return s.keepTicks; }
+        @Override public int getDecayTicks() { return s.decayTicks; }
+    }
+
+    /** Mutable defaults copied into {@link ApiPathingConfig}. */
+    private static final class Settings {
+        private volatile boolean allowSprint;
+        private volatile boolean saveFood;
+        private volatile boolean allowClimbing;
+        private volatile boolean allowSwimming;
+        private volatile boolean allowDiving;
+        private volatile double diveSeconds;
+        private volatile boolean unlimitedAir;
+        private volatile int maxJumpSpan;
+        private volatile boolean allowNeoJumps;
+        private volatile boolean allowSlimeBounces;
+        private volatile int maxBounceDrop;
+        private volatile boolean openDoors;
+        private volatile boolean closeDoors;
+        private volatile boolean avoidFire;
+        private volatile boolean avoidCacti;
+        private volatile boolean sneakOnMagma;
+        private volatile boolean avoidLavaEdges;
+        private volatile boolean avoidMobs;
+        private volatile boolean ignoreFallDamage;
+        private volatile double fallDamageLimit;
+        private volatile double goalRadius;
+        private volatile boolean touchArrival;
+        private volatile double touchRestRadius;
+        private volatile ArrivalMode waypointArrival;
+        private volatile double frontierTicksPerBlock;
+        private volatile int horizonRunwayFrames;
+        private volatile int horizonCommitFrames;
+        private volatile int coarseExpansionBudget;
+        private volatile int windowExpansionBudget;
+        private volatile int bootstrapDelayMillis;
+        private volatile int plannerThreads;
+        private volatile int improverThreads;
+        private volatile boolean useBaritoneCache;
+        private volatile int searchDistance;
+        private volatile boolean dumpFailedPlans;
+        private volatile boolean dumpAllPlans;
+        private volatile boolean liveImprover;
+        private volatile int maxFrames;
+
+        private Settings() {
+            this(DefaultPathingConfig.INSTANCE);
+        }
+
+        private Settings(PathingConfig base) {
+            allowSprint = base.getAllowSprint();
+            saveFood = base.getSaveFood();
+            allowClimbing = base.getAllowClimbing();
+            allowSwimming = base.getAllowSwimming();
+            allowDiving = base.getAllowDiving();
+            diveSeconds = base.getDiveSeconds();
+            unlimitedAir = base.getUnlimitedAir();
+            maxJumpSpan = base.getMaxJumpSpan();
+            allowNeoJumps = base.getAllowNeoJumps();
+            allowSlimeBounces = base.getAllowSlimeBounces();
+            maxBounceDrop = base.getMaxBounceDrop();
+            openDoors = base.getOpenDoors();
+            closeDoors = base.getCloseDoors();
+            avoidFire = base.getAvoidFire();
+            avoidCacti = base.getAvoidCacti();
+            sneakOnMagma = base.getSneakOnMagma();
+            avoidLavaEdges = base.getAvoidLavaEdges();
+            avoidMobs = base.getAvoidMobs();
+            ignoreFallDamage = base.getIgnoreFallDamage();
+            fallDamageLimit = base.getFallDamageLimit();
+            goalRadius = base.getGoalRadius();
+            touchArrival = base.getTouchArrival();
+            touchRestRadius = base.getTouchRestRadius();
+            waypointArrival = base.getWaypointArrival();
+            frontierTicksPerBlock = base.getFrontierTicksPerBlock();
+            horizonRunwayFrames = base.getHorizonRunwayFrames();
+            horizonCommitFrames = base.getHorizonCommitFrames();
+            coarseExpansionBudget = base.getCoarseExpansionBudget();
+            windowExpansionBudget = base.getWindowExpansionBudget();
+            bootstrapDelayMillis = base.getBootstrapDelayMillis();
+            plannerThreads = base.getPlannerThreads();
+            improverThreads = base.getImproverThreads();
+            useBaritoneCache = base.getUseBaritoneCache();
+            searchDistance = base.getSearchDistance();
+            dumpFailedPlans = base.getDumpFailedPlans();
+            dumpAllPlans = base.getDumpAllPlans();
+            liveImprover = base.getLiveImprover();
+            maxFrames = base.getMaxFrames();
+        }
+
+        private Settings(Settings o) {
+            allowSprint = o.allowSprint;
+            saveFood = o.saveFood;
+            allowClimbing = o.allowClimbing;
+            allowSwimming = o.allowSwimming;
+            allowDiving = o.allowDiving;
+            diveSeconds = o.diveSeconds;
+            unlimitedAir = o.unlimitedAir;
+            maxJumpSpan = o.maxJumpSpan;
+            allowNeoJumps = o.allowNeoJumps;
+            allowSlimeBounces = o.allowSlimeBounces;
+            maxBounceDrop = o.maxBounceDrop;
+            openDoors = o.openDoors;
+            closeDoors = o.closeDoors;
+            avoidFire = o.avoidFire;
+            avoidCacti = o.avoidCacti;
+            sneakOnMagma = o.sneakOnMagma;
+            avoidLavaEdges = o.avoidLavaEdges;
+            avoidMobs = o.avoidMobs;
+            ignoreFallDamage = o.ignoreFallDamage;
+            fallDamageLimit = o.fallDamageLimit;
+            goalRadius = o.goalRadius;
+            touchArrival = o.touchArrival;
+            touchRestRadius = o.touchRestRadius;
+            waypointArrival = o.waypointArrival;
+            frontierTicksPerBlock = o.frontierTicksPerBlock;
+            horizonRunwayFrames = o.horizonRunwayFrames;
+            horizonCommitFrames = o.horizonCommitFrames;
+            coarseExpansionBudget = o.coarseExpansionBudget;
+            windowExpansionBudget = o.windowExpansionBudget;
+            bootstrapDelayMillis = o.bootstrapDelayMillis;
+            plannerThreads = o.plannerThreads;
+            improverThreads = o.improverThreads;
+            useBaritoneCache = o.useBaritoneCache;
+            searchDistance = o.searchDistance;
+            dumpFailedPlans = o.dumpFailedPlans;
+            dumpAllPlans = o.dumpAllPlans;
+            liveImprover = o.liveImprover;
+            maxFrames = o.maxFrames;
+        }
+    }
+
+    /** Mutable defaults copied into {@link ApiRotationConfig}. */
+    private static final class RotationSettings {
+        private volatile RotationMode rotationMode;
+        private volatile double turnSpeed;
+        private volatile double turnAcceleration;
+        private volatile double turnNoise;
+        private volatile int keepTicks;
+        private volatile int decayTicks;
+
+        private RotationSettings() {
+            this(RotationConfig.Human.INSTANCE);
+        }
+
+        private RotationSettings(RotationConfig base) {
+            rotationMode = base.getRotationMode();
+            turnSpeed = base.getTurnSpeed();
+            turnAcceleration = base.getTurnAcceleration();
+            turnNoise = base.getTurnNoise();
+            keepTicks = base.getKeepTicks();
+            decayTicks = base.getDecayTicks();
+        }
+
+        private RotationSettings(RotationSettings o) {
+            rotationMode = o.rotationMode;
+            turnSpeed = o.turnSpeed;
+            turnAcceleration = o.turnAcceleration;
+            turnNoise = o.turnNoise;
+            keepTicks = o.keepTicks;
+            decayTicks = o.decayTicks;
         }
     }
 }

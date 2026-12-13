@@ -17,6 +17,9 @@
     The raw API is always reachable: `pf.api` is the bound
     com.nekiplay.neopathfinder.api.PathAPI class, `pf.java.bind(name)`
     binds any other class.
+    Every PathingConfig and RotationConfig knob has a wrapper here
+    (set_save_food, set_open_doors, set_rotation_mode, set_turn_speed, ...).
+
 ]]
 
 local M = {}
@@ -305,8 +308,152 @@ function M.is_sprint_allowed()
     return API:isSprintAllowed()
 end
 
---- Rotation profile: degrees per tick, degrees per tick squared, noise, mode ("Sync" or "Lock").
---- Defaults to the Human preset (40, 80, 2.5). Pass Instant values (180, 360, 0) for the old snapping behaviour.
+-- pathing config -------------------------------------------------------
+-- Every setter snapshots at start()/go(); a running path keeps its config.
+
+function M.set_save_food(enabled) API:setSaveFood(enabled and true or false) end
+function M.is_save_food() return API:isSaveFood() end
+
+function M.set_allow_climbing(enabled) API:setAllowClimbing(enabled and true or false) end
+function M.is_allow_climbing() return API:isAllowClimbing() end
+
+function M.set_allow_swimming(enabled) API:setAllowSwimming(enabled and true or false) end
+function M.is_allow_swimming() return API:isAllowSwimming() end
+
+function M.set_allow_diving(enabled) API:setAllowDiving(enabled and true or false) end
+function M.is_allow_diving() return API:isAllowDiving() end
+
+function M.set_dive_seconds(seconds) API:setDiveSeconds(seconds + 0.0) end
+function M.get_dive_seconds() return API:getDiveSeconds() end
+
+function M.set_unlimited_air(enabled) API:setUnlimitedAir(enabled and true or false) end
+function M.is_unlimited_air() return API:isUnlimitedAir() end
+
+function M.set_max_jump_span(blocks) API:setMaxJumpSpan(math.floor(blocks)) end
+function M.get_max_jump_span() return API:getMaxJumpSpan() end
+
+function M.set_allow_neo_jumps(enabled) API:setAllowNeoJumps(enabled and true or false) end
+function M.is_allow_neo_jumps() return API:isAllowNeoJumps() end
+
+function M.set_allow_slime_bounces(enabled) API:setAllowSlimeBounces(enabled and true or false) end
+function M.is_allow_slime_bounces() return API:isAllowSlimeBounces() end
+
+function M.set_max_bounce_drop(blocks) API:setMaxBounceDrop(math.floor(blocks)) end
+function M.get_max_bounce_drop() return API:getMaxBounceDrop() end
+
+function M.set_open_doors(enabled) API:setOpenDoors(enabled and true or false) end
+function M.is_open_doors() return API:isOpenDoors() end
+
+function M.set_close_doors(enabled) API:setCloseDoors(enabled and true or false) end
+function M.is_close_doors() return API:isCloseDoors() end
+
+function M.set_avoid_fire(enabled) API:setAvoidFire(enabled and true or false) end
+function M.is_avoid_fire() return API:isAvoidFire() end
+
+function M.set_avoid_cacti(enabled) API:setAvoidCacti(enabled and true or false) end
+function M.is_avoid_cacti() return API:isAvoidCacti() end
+
+function M.set_sneak_on_magma(enabled) API:setSneakOnMagma(enabled and true or false) end
+function M.is_sneak_on_magma() return API:isSneakOnMagma() end
+
+function M.set_avoid_lava_edges(enabled) API:setAvoidLavaEdges(enabled and true or false) end
+function M.is_avoid_lava_edges() return API:isAvoidLavaEdges() end
+
+function M.set_avoid_mobs(enabled) API:setAvoidMobs(enabled and true or false) end
+function M.is_avoid_mobs() return API:isAvoidMobs() end
+
+function M.set_ignore_fall_damage(enabled) API:setIgnoreFallDamage(enabled and true or false) end
+function M.is_ignore_fall_damage() return API:isIgnoreFallDamage() end
+
+function M.set_fall_damage_limit(limit) API:setFallDamageLimit(limit + 0.0) end
+function M.get_fall_damage_limit() return API:getFallDamageLimit() end
+
+function M.set_goal_radius(radius) API:setGoalRadius(radius + 0.0) end
+function M.get_goal_radius() return API:getGoalRadius() end
+
+function M.set_touch_arrival(enabled) API:setTouchArrival(enabled and true or false) end
+function M.is_touch_arrival() return API:isTouchArrival() end
+
+function M.set_touch_rest_radius(radius) API:setTouchRestRadius(radius + 0.0) end
+function M.get_touch_rest_radius() return API:getTouchRestRadius() end
+
+--- "STAND_STILL" or "WALK_THROUGH" (case/space insensitive).
+function M.set_waypoint_arrival(mode)
+    if mode == nil then return end
+    API:setWaypointArrival(tostring(mode))
+end
+function M.get_waypoint_arrival()
+    local mode = API:getWaypointArrival()
+    if mode == nil then return nil end
+    return mode:name()
+end
+
+function M.set_frontier_ticks_per_block(ticks) API:setFrontierTicksPerBlock(ticks + 0.0) end
+function M.get_frontier_ticks_per_block() return API:getFrontierTicksPerBlock() end
+
+function M.set_horizon_runway_frames(frames) API:setHorizonRunwayFrames(math.floor(frames)) end
+function M.get_horizon_runway_frames() return API:getHorizonRunwayFrames() end
+
+function M.set_horizon_commit_frames(frames) API:setHorizonCommitFrames(math.floor(frames)) end
+function M.get_horizon_commit_frames() return API:getHorizonCommitFrames() end
+
+function M.set_coarse_expansion_budget(nodes) API:setCoarseExpansionBudget(math.floor(nodes)) end
+function M.get_coarse_expansion_budget() return API:getCoarseExpansionBudget() end
+
+function M.set_window_expansion_budget(nodes) API:setWindowExpansionBudget(math.floor(nodes)) end
+function M.get_window_expansion_budget() return API:getWindowExpansionBudget() end
+
+function M.set_bootstrap_delay_millis(millis) API:setBootstrapDelayMillis(math.floor(millis)) end
+function M.get_bootstrap_delay_millis() return API:getBootstrapDelayMillis() end
+
+function M.set_planner_threads(threads) API:setPlannerThreads(math.floor(threads)) end
+function M.get_planner_threads() return API:getPlannerThreads() end
+
+--- Rollout threads the plan improver may use (1..64), independent of search.
+function M.set_improver_threads(threads) API:setImproverThreads(math.floor(threads)) end
+function M.get_improver_threads() return API:getImproverThreads() end
+
+function M.set_use_baritone_cache(enabled) API:setUseBaritoneCache(enabled and true or false) end
+function M.is_use_baritone_cache() return API:isUseBaritoneCache() end
+function M.set_baritone_cache(enabled) API:setUseBaritoneCache(enabled and true or false) end
+
+function M.set_search_distance(chunks) API:setSearchDistance(math.floor(chunks)) end
+function M.get_search_distance() return API:getSearchDistance() end
+
+function M.set_dump_failed_plans(enabled) API:setDumpFailedPlans(enabled and true or false) end
+function M.is_dump_failed_plans() return API:isDumpFailedPlans() end
+
+function M.set_dump_all_plans(enabled) API:setDumpAllPlans(enabled and true or false) end
+function M.is_dump_all_plans() return API:isDumpAllPlans() end
+
+function M.set_live_improver(enabled) API:setLiveImprover(enabled and true or false) end
+function M.is_live_improver() return API:isLiveImprover() end
+
+function M.set_max_frames(frames) API:setMaxFrames(math.floor(frames)) end
+function M.get_max_frames() return API:getMaxFrames() end
+
+function M.get_planning_settings()
+    return {
+        threads = API:getPlannerThreads(),
+        improverThreads = API:getImproverThreads(),
+        baritoneCache = API:isUseBaritoneCache(),
+        searchDistance = API:getSearchDistance(),
+        liveImprover = API:isLiveImprover(),
+    }
+end
+
+-- rotation --------------------------------------------------------------
+
+--- "Sync" or "Lock". Lock turns the real camera with the path; the silent
+--- body pass is kept so movement physics stay vanilla-accurate.
+function M.set_rotation_mode(mode)
+    if mode == nil then return end
+    API:setRotationMode(tostring(mode))
+end
+function M.rotation_mode() return API:getRotationModeName() end
+
+--- Rotation profile: degrees per tick, degrees per tick squared, noise, mode.
+--- Defaults to Human (40, 80, 2.5). Pass Instant values (180, 360, 0) to snap.
 function M.set_rotation_profile(turn_speed, turn_acceleration, turn_noise, mode)
     API:setRotationProfile(turn_speed, turn_acceleration, turn_noise, mode)
 end
@@ -320,38 +467,22 @@ function M.get_rotation_profile()
     }
 end
 
---- Path search: rollout threads (1..64), Baritone .bcr cache, search distance in chunks,
---- and whether a published plan keeps being improved while it executes.
-function M.set_planner_threads(threads)
-    API:setPlannerThreads(threads)
-end
+function M.set_turn_speed(degrees_per_second) API:setTurnSpeed(degrees_per_second + 0.0) end
+function M.get_turn_speed() return API:getTurnSpeed() end
 
---- Rollout threads the plan improver may use (1..64). Independent of the search threads.
-function M.set_improver_threads(threads)
-    API:setImproverThreads(threads)
+function M.set_turn_acceleration(degrees_per_second_squared)
+    API:setTurnAcceleration(degrees_per_second_squared + 0.0)
 end
+function M.get_turn_acceleration() return API:getTurnAcceleration() end
 
-function M.set_baritone_cache(allowed)
-    API:setBaritoneCacheAllowed(allowed)
-end
+function M.set_turn_noise(degrees) API:setTurnNoise(degrees + 0.0) end
+function M.get_turn_noise() return API:getTurnNoise() end
 
-function M.set_search_distance(chunks)
-    API:setSearchDistance(chunks)
-end
+function M.set_rotation_keep_ticks(ticks) API:setRotationKeepTicks(math.floor(ticks)) end
+function M.get_rotation_keep_ticks() return API:getRotationKeepTicks() end
 
-function M.set_live_improver(enabled)
-    API:setLiveImprover(enabled)
-end
-
-function M.get_planning_settings()
-    return {
-        threads = API:getPlannerThreads(),
-        improverThreads = API:getImproverThreads(),
-        baritoneCache = API:isBaritoneCacheAllowed(),
-        searchDistance = API:getSearchDistance(),
-        liveImprover = API:isLiveImprover(),
-    }
-end
+function M.set_rotation_decay_ticks(ticks) API:setRotationDecayTicks(math.floor(ticks)) end
+function M.get_rotation_decay_ticks() return API:getRotationDecayTicks() end
 
 -- callbacks ------------------------------------------------------------
 
