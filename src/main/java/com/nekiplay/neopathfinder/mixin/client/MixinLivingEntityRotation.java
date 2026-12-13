@@ -27,7 +27,7 @@ public abstract class MixinLivingEntityRotation {
 
     @ModifyVariable(method = "tickHeadTurn", at = @At("HEAD"), argsOnly = true)
     private float neopathfinder$bodyYaw(float bodyRotation) {
-        Float yaw = RotationManager.INSTANCE.getHeadYaw();
+        Float yaw = RotationManager.INSTANCE.getBodyTargetYaw();
         return yaw != null ? yaw : bodyRotation;
     }
 
