@@ -35,8 +35,14 @@ internal class PlanRefiner(
 
 	val outcomes = HashMap<String, Int>()
 
+	private val crew: RolloutCrew? = if (parallelism > 1) RolloutCrew(parallelism - 1) else null
+
 	private val memos = IdentityHashMap<PlanSegment, PlantMemo>()
 	private var memoRevision: Any? = null
+
+	fun close() {
+		crew?.close()
+	}
 
 	private fun outcome(kind: String): Plan? {
 		outcomes.merge(kind, 1, Int::plus)
@@ -77,6 +83,7 @@ internal class PlanRefiner(
 			probe = probe,
 			legs = FixedLegs(legs, leg, field),
 			spine = Spine(steps, legs),
+			sharedCrew = crew,
 		)
 		val raw = loop.run()
 		val result = raw as? MotionPlanResult.Success ?: return outcome("search ${raw::class.simpleName}${plantFailure?.let { ", plant $it" } ?: ""}")

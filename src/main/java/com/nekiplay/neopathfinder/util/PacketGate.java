@@ -17,6 +17,12 @@ public final class PacketGate {
      */
     public static volatile boolean worldEvents = false;
 
+    /**
+     * Gates DeltaTracker catch-up capping. Only an active pathing session needs the
+     * client to run at most one tick per frame; normal play keeps vanilla timing.
+     */
+    public static volatile boolean capCatchUp = false;
+
     private PacketGate() {
     }
 }

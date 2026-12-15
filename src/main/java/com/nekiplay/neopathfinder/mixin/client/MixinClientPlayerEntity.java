@@ -1,19 +1,14 @@
 package com.nekiplay.neopathfinder.mixin.client;
 
 import com.lambda.interaction.managers.rotating.RotationManager;
-import com.nekiplay.neopathfinder.event.MotionUpdateEvent;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.level.block.state.BlockState;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
-import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -23,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class MixinClientPlayerEntity {
 
     @Unique
-    private static final Logger neopathfinder$LOG = LoggerFactory.getLogger("NeoPathfinder-Net");
+    private static final boolean neopathfinder$TRACE_PACKETS = Boolean.getBoolean("neopathfinder.tracePackets");
 
     @Unique
     private float neopathfinder$serverYaw = 0f;
@@ -37,11 +32,9 @@ public abstract class MixinClientPlayerEntity {
     private boolean neopathfinder$sentRotation = false;
     @Unique
     private boolean neopathfinder$restoreRotation = false;
-    @Unique
-    private static int neopathfinder$lastTickSeen = -1;
 
     /**
-     * Fire MotionUpdateEvent before sending position/rotation to server.
+     * Route the path rotation through the sent movement packet.
      */
     @Inject(method = "sendPosition", at = @At("HEAD"))
     private void onSendMovementPacketsPre(CallbackInfo ci) {
@@ -55,10 +48,8 @@ public abstract class MixinClientPlayerEntity {
         Float headPitch = RotationManager.INSTANCE.getHeadPitch();
         float yaw = headYaw != null ? headYaw : self.getYRot();
         float pitch = headPitch != null ? headPitch : self.getXRot();
-        MotionUpdateEvent event = new MotionUpdateEvent(yaw, pitch);
-        MotionUpdateEvent.fire(event);
-        this.neopathfinder$serverYaw = event.yaw;
-        this.neopathfinder$serverPitch = event.pitch;
+        this.neopathfinder$serverYaw = yaw;
+        this.neopathfinder$serverPitch = pitch;
         if (headYaw != null) {
             // Let vanilla compute its own rotation-changed flag from the path
             // rotation, then restore the camera. Forcing the packet altered the
@@ -66,8 +57,8 @@ public abstract class MixinClientPlayerEntity {
             this.neopathfinder$savedYaw = self.getYRot();
             this.neopathfinder$savedPitch = self.getXRot();
             this.neopathfinder$restoreRotation = true;
-            self.setYRot(event.yaw);
-            self.setXRot(event.pitch);
+            self.setYRot(yaw);
+            self.setXRot(pitch);
         }
     }
 
@@ -81,7 +72,7 @@ public abstract class MixinClientPlayerEntity {
         }
         boolean sent = this.neopathfinder$sentRotation;
         RotationManager.INSTANCE.onRotationSend();
-        if (sent) {
+        if (sent && neopathfinder$TRACE_PACKETS) {
             Input keys = self.input.keyPresses;
             BlockPos below = self.getOnPos();
             BlockState belowState = self.level().getBlockState(below);

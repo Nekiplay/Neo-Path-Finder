@@ -402,8 +402,9 @@ object RotationManager {
 		Lambda.mc.options.invertMouseY().get(),
 	)
 
+	@Suppress("UNNECESSARY_SAFE_CALL")
 	private fun updateActiveRotation() {
-		val player = Lambda.mc.player ?: return
+		val player = net.minecraft.client.Minecraft.getInstance()?.player ?: return
 		val request = yawRequest
 		if (request == null) {
 			activeRotation = Rotation(player.yRot, player.xRot)

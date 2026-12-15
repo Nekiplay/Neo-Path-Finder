@@ -8,16 +8,12 @@ interface RotationConfig {
 	val turnSpeed: Double
 	val turnAcceleration: Double
 	val turnNoise: Double
-	val keepTicks: Int
-	val decayTicks: Int
 
 	object Instant : RotationConfig {
 		override val rotationMode = RotationMode.Sync
 		override val turnSpeed = 180.0
 		override val turnAcceleration = 360.0
 		override val turnNoise = 0.0
-		override val keepTicks = 0
-		override val decayTicks = 0
 	}
 
 	/** Human-like turn rate: reaches a 90° corner in a few ticks and never snaps. */
@@ -38,8 +34,6 @@ open class SmoothRotationConfig(
 	override val turnAcceleration: Double,
 	override val turnNoise: Double,
 	override val rotationMode: RotationMode = RotationMode.Sync,
-	override val keepTicks: Int = 0,
-	override val decayTicks: Int = 0,
 ) : RotationConfig {
 	init {
 		require(turnSpeed.isFinite() && turnSpeed > 0.0) { "turnSpeed must be finite and positive: $turnSpeed" }
@@ -47,8 +41,6 @@ open class SmoothRotationConfig(
 			"turnAcceleration must be finite and positive: $turnAcceleration"
 		}
 		require(turnNoise.isFinite() && turnNoise >= 0.0) { "turnNoise must be finite and non-negative: $turnNoise" }
-		require(keepTicks >= 0) { "keepTicks must be non-negative: $keepTicks" }
-		require(decayTicks >= 0) { "decayTicks must be non-negative: $decayTicks" }
 		require(rotationMode != RotationMode.Silent) {
 			"RotationMode.Silent cannot steer movement; use Sync or Lock"
 		}

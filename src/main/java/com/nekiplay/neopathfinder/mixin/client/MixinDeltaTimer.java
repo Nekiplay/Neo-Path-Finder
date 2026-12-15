@@ -29,6 +29,7 @@ public abstract class MixinDeltaTimer {
 
     @Inject(method = "advanceGameTime", at = @At("RETURN"), cancellable = true)
     private void neopathfinder$capCatchUpTicks(long millis, CallbackInfoReturnable<Integer> cir) {
+        if (!com.nekiplay.neopathfinder.util.PacketGate.capCatchUp) return;
         int ticks = cir.getReturnValueI();
         if (ticks <= MAX_TICKS_PER_FRAME) return;
         this.deltaTickResidual = Math.min(this.deltaTickResidual, MAX_TICKS_PER_FRAME);

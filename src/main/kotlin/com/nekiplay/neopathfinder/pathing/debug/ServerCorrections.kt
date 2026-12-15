@@ -1,6 +1,5 @@
 package com.nekiplay.neopathfinder.pathing.debug
 
-import net.minecraft.client.Minecraft
 import net.minecraft.network.protocol.Packet
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket
 import net.minecraft.network.protocol.game.ClientboundExplodePacket
@@ -12,10 +11,23 @@ import java.util.concurrent.atomic.AtomicInteger
 
 object ServerCorrections {
 	private val LOG = LoggerFactory.getLogger("NeoPathfinder-Flag")
+	private val TRACE_PACKETS = java.lang.Boolean.getBoolean("neopathfinder.tracePackets")
+
 	private class Received(val millis: Long, val text: String)
+
+	private class PlayerSnapshot(
+		val id: Int,
+		val position: Vec3,
+		val yaw: Float,
+		val pitch: Float,
+		val onGround: Boolean,
+	)
 
 	@Volatile
 	private var received: List<Received> = emptyList()
+
+	@Volatile
+	private var player: PlayerSnapshot? = null
 
 	private val positionPackets = AtomicInteger()
 
@@ -25,7 +37,17 @@ object ServerCorrections {
 	 */
 	private val trace = java.util.ArrayDeque<String>()
 
+	/** Client-thread snapshot so packet-thread logging never reads live player state. */
+	fun updatePlayer(id: Int, position: Vec3, yaw: Float, pitch: Float, onGround: Boolean) {
+		player = PlayerSnapshot(id, position, yaw, pitch, onGround)
+	}
+
+	fun clearPlayer() {
+		player = null
+	}
+
 	fun note(line: String) {
+		if (!TRACE_PACKETS) return
 		synchronized(trace) {
 			trace.addLast(line)
 			while (trace.size > TRACE_LINES) trace.removeFirst()
@@ -33,6 +55,7 @@ object ServerCorrections {
 	}
 
 	private fun dumpTrace() {
+		if (!TRACE_PACKETS) return
 		val lines = synchronized(trace) { trace.toList() }
 		if (lines.isEmpty()) return
 		LOG.warn("FLAG: the {} packets before it were:", lines.size)
@@ -41,7 +64,8 @@ object ServerCorrections {
 	}
 
 	val teleports: Int get() = positionPackets.get()
-	fun record(packet: Packet<*>, playerId: Int?) {
+
+	fun record(packet: Packet<*>) {
 		if (packet is ClientboundPlayerPositionPacket) {
 			positionPackets.incrementAndGet()
 			reportTeleport(packet)
@@ -51,7 +75,7 @@ object ServerCorrections {
 				"teleport to ${position().short()} velocity ${deltaMovement().short()} yaw %.2f pitch %.2f".format(yRot(), xRot()) +
 						packet.relatives().takeIf { it.isNotEmpty() }?.joinToString(",", " relative ") { it.name.lowercase() }.orEmpty()
 			}
-			is ClientboundSetEntityMotionPacket -> if (packet.id() == playerId) "velocity ${packet.movement().short()}" else null
+			is ClientboundSetEntityMotionPacket -> if (packet.id() == player?.id) "velocity ${packet.movement().short()}" else null
 			is ClientboundPlayerRotationPacket -> "rotation yaw %.2f%s pitch %.2f%s".format(
 				packet.yRot(), if (packet.relativeY()) " relative" else "", packet.xRot(), if (packet.relativeX()) " relative" else "",
 			)
@@ -74,15 +98,15 @@ object ServerCorrections {
 	 * what we looked like at that moment.
 	 */
 	private fun reportTeleport(packet: ClientboundPlayerPositionPacket) {
-		val player = Minecraft.getInstance().player
+		val snapshot = player
 		val target = packet.change()
-		val from = player?.position()
+		val from = snapshot?.position
 		LOG.warn(
 			"FLAG: server teleported us -- we were at {} yaw {} pitch {} onGround {}; server says {} (delta {})",
 			from?.short() ?: "(no player)",
-			player?.let { "%.2f".format(it.yRot) } ?: "?",
-			player?.let { "%.2f".format(it.xRot) } ?: "?",
-			player?.onGround() ?: false,
+			snapshot?.let { "%.2f".format(it.yaw) } ?: "?",
+			snapshot?.let { "%.2f".format(it.pitch) } ?: "?",
+			snapshot?.onGround ?: false,
 			with(target) {
 				"to ${position().short()} yaw %.2f pitch %.2f".format(yRot(), xRot())
 			} + packet.relatives().takeIf { it.isNotEmpty() }?.joinToString(",", " relative ") { it.name.lowercase() }.orEmpty(),

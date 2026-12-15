@@ -39,7 +39,7 @@ Thumbs.db
 *.bak
 temp/
 tmp/
-test/
+/test/
 
 # Docs are generally not versioned in this fork,
 docs/**

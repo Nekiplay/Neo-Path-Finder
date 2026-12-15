@@ -249,6 +249,7 @@ public final class PathAPI {
     }
 
     public static void setDiveSeconds(double seconds) {
+        requireNonNegative("dive seconds", seconds);
         SETTINGS.diveSeconds = seconds;
     }
 
@@ -265,6 +266,7 @@ public final class PathAPI {
     }
 
     public static void setMaxJumpSpan(int blocks) {
+        requireAtLeast("max jump span", blocks, 2);
         SETTINGS.maxJumpSpan = blocks;
     }
 
@@ -289,6 +291,7 @@ public final class PathAPI {
     }
 
     public static void setMaxBounceDrop(int blocks) {
+        requireAtLeast("max bounce drop", blocks, 3);
         SETTINGS.maxBounceDrop = blocks;
     }
 
@@ -362,6 +365,7 @@ public final class PathAPI {
     }
 
     public static void setFallDamageLimit(double limit) {
+        requireNonNegative("fall damage limit", limit);
         SETTINGS.fallDamageLimit = limit;
     }
 
@@ -370,6 +374,7 @@ public final class PathAPI {
     }
 
     public static void setGoalRadius(double radius) {
+        requirePositive("goal radius", radius);
         SETTINGS.goalRadius = radius;
     }
 
@@ -386,6 +391,7 @@ public final class PathAPI {
     }
 
     public static void setTouchRestRadius(double radius) {
+        requirePositive("touch rest radius", radius);
         SETTINGS.touchRestRadius = radius;
     }
 
@@ -401,8 +407,13 @@ public final class PathAPI {
 
     /** Accepts "STAND_STILL" / "WALK_THROUGH" (spaces, case ignored). */
     public static void setWaypointArrival(String mode) {
-        if (mode != null && !mode.trim().isEmpty()) {
+        if (mode == null || mode.trim().isEmpty()) {
+            return;
+        }
+        try {
             setWaypointArrival(ArrivalMode.valueOf(mode.trim().replace(' ', '_').toUpperCase(Locale.ROOT)));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("arrival mode must be STAND_STILL or WALK_THROUGH, got: " + mode);
         }
     }
 
@@ -411,6 +422,7 @@ public final class PathAPI {
     }
 
     public static void setFrontierTicksPerBlock(double ticks) {
+        requireNonNegative("frontier ticks per block", ticks);
         SETTINGS.frontierTicksPerBlock = ticks;
     }
 
@@ -419,6 +431,7 @@ public final class PathAPI {
     }
 
     public static void setHorizonRunwayFrames(int frames) {
+        requireAtLeast("horizon runway frames", frames, 0);
         SETTINGS.horizonRunwayFrames = frames;
     }
 
@@ -427,6 +440,7 @@ public final class PathAPI {
     }
 
     public static void setHorizonCommitFrames(int frames) {
+        requireAtLeast("horizon commit frames", frames, 1);
         SETTINGS.horizonCommitFrames = frames;
     }
 
@@ -435,6 +449,7 @@ public final class PathAPI {
     }
 
     public static void setCoarseExpansionBudget(int nodes) {
+        requireAtLeast("coarse expansion budget", nodes, 0);
         SETTINGS.coarseExpansionBudget = nodes;
     }
 
@@ -443,6 +458,7 @@ public final class PathAPI {
     }
 
     public static void setWindowExpansionBudget(int nodes) {
+        requireAtLeast("window expansion budget", nodes, 1);
         SETTINGS.windowExpansionBudget = nodes;
     }
 
@@ -451,6 +467,7 @@ public final class PathAPI {
     }
 
     public static void setBootstrapDelayMillis(int millis) {
+        requireAtLeast("bootstrap delay millis", millis, 0);
         SETTINGS.bootstrapDelayMillis = millis;
     }
 
@@ -533,6 +550,7 @@ public final class PathAPI {
     }
 
     public static void setMaxFrames(int frames) {
+        requireAtLeast("max frames", frames, 1);
         SETTINGS.maxFrames = frames;
     }
 
@@ -558,11 +576,7 @@ public final class PathAPI {
         if (mode == null || mode.trim().isEmpty()) {
             return;
         }
-        RotationMode parsed = RotationMode.valueOf(mode.trim().replace(' ', '_').toUpperCase(Locale.ROOT));
-        if (parsed == RotationMode.Silent) {
-            throw new IllegalArgumentException("rotation mode must be Sync or Lock, got: " + mode);
-        }
-        setRotationMode(parsed);
+        setRotationMode(parseRotationMode(mode.trim()));
     }
 
     public static String getRotationMode() {
@@ -577,23 +591,29 @@ public final class PathAPI {
         return ROTATION_SETTINGS.rotationMode.getDisplayName();
     }
 
-    public static void setTurnSpeed(double degreesPerSecond) {
-        ROTATION_SETTINGS.turnSpeed = degreesPerSecond;
+    /** Maximum turn speed in degrees per tick. */
+    public static void setTurnSpeed(double degreesPerTick) {
+        requirePositive("turn speed", degreesPerTick);
+        ROTATION_SETTINGS.turnSpeed = degreesPerTick;
     }
 
     public static double getTurnSpeed() {
         return ROTATION_SETTINGS.turnSpeed;
     }
 
-    public static void setTurnAcceleration(double degreesPerSecondSquared) {
-        ROTATION_SETTINGS.turnAcceleration = degreesPerSecondSquared;
+    /** Maximum turn acceleration in degrees per tick squared. */
+    public static void setTurnAcceleration(double degreesPerTickSquared) {
+        requirePositive("turn acceleration", degreesPerTickSquared);
+        ROTATION_SETTINGS.turnAcceleration = degreesPerTickSquared;
     }
 
     public static double getTurnAcceleration() {
         return ROTATION_SETTINGS.turnAcceleration;
     }
 
+    /** Per-tick turn noise in degrees; must be finite and non-negative. */
     public static void setTurnNoise(double degrees) {
+        requireNonNegative("turn noise", degrees);
         ROTATION_SETTINGS.turnNoise = degrees;
     }
 
@@ -601,26 +621,10 @@ public final class PathAPI {
         return ROTATION_SETTINGS.turnNoise;
     }
 
-    public static void setRotationKeepTicks(int ticks) {
-        ROTATION_SETTINGS.keepTicks = ticks;
-    }
-
-    public static int getRotationKeepTicks() {
-        return ROTATION_SETTINGS.keepTicks;
-    }
-
-    public static void setRotationDecayTicks(int ticks) {
-        ROTATION_SETTINGS.decayTicks = ticks;
-    }
-
-    public static int getRotationDecayTicks() {
-        return ROTATION_SETTINGS.decayTicks;
-    }
-
-    /** Replaces the rotation profile used by the next path. */
+    /** Replaces the rotation profile used by the next path. Angles are degrees per tick. */
     public static void setRotationProfile(double turnSpeed, double turnAcceleration, double turnNoise, String mode) {
         setRotationProfile(new SmoothRotationConfig(
-                turnSpeed, turnAcceleration, turnNoise, parseRotationMode(mode), 0, 0));
+                turnSpeed, turnAcceleration, turnNoise, parseRotationMode(mode)));
     }
 
     /** Uses an existing profile, for example {@code RotationConfig.Human.INSTANCE}. */
@@ -631,13 +635,14 @@ public final class PathAPI {
         if (profile.getRotationMode() == RotationMode.Silent) {
             throw new IllegalArgumentException("rotation mode must be Sync or Lock, got: Silent");
         }
+        requirePositive("turn speed", profile.getTurnSpeed());
+        requirePositive("turn acceleration", profile.getTurnAcceleration());
+        requireNonNegative("turn noise", profile.getTurnNoise());
         RotationSettings next = new RotationSettings(profile);
         ROTATION_SETTINGS.rotationMode = next.rotationMode;
         ROTATION_SETTINGS.turnSpeed = next.turnSpeed;
         ROTATION_SETTINGS.turnAcceleration = next.turnAcceleration;
         ROTATION_SETTINGS.turnNoise = next.turnNoise;
-        ROTATION_SETTINGS.keepTicks = next.keepTicks;
-        ROTATION_SETTINGS.decayTicks = next.decayTicks;
     }
 
     public static RotationConfig getRotationProfile() {
@@ -684,6 +689,7 @@ public final class PathAPI {
 
     private static void startInternal() {
         if (WAYPOINTS.isEmpty()) {
+            awaitingResult = false;
             return;
         }
         List<Stance> stances = new ArrayList<>(WAYPOINTS.size());
@@ -740,6 +746,18 @@ public final class PathAPI {
         } else {
             mc.execute(action);
         }
+    }
+
+    private static void requirePositive(String name, double value) {
+        PathSettings.requirePositive(name, value);
+    }
+
+    private static void requireNonNegative(String name, double value) {
+        PathSettings.requireNonNegative(name, value);
+    }
+
+    private static void requireAtLeast(String name, int value, int minimum) {
+        PathSettings.requireAtLeast(name, value, minimum);
     }
 
     /**
@@ -813,8 +831,6 @@ public final class PathAPI {
         @Override public double getTurnSpeed() { return s.turnSpeed; }
         @Override public double getTurnAcceleration() { return s.turnAcceleration; }
         @Override public double getTurnNoise() { return s.turnNoise; }
-        @Override public int getKeepTicks() { return s.keepTicks; }
-        @Override public int getDecayTicks() { return s.decayTicks; }
     }
 
     /** Mutable defaults copied into {@link ApiPathingConfig}. */
@@ -951,8 +967,6 @@ public final class PathAPI {
         private volatile double turnSpeed;
         private volatile double turnAcceleration;
         private volatile double turnNoise;
-        private volatile int keepTicks;
-        private volatile int decayTicks;
 
         private RotationSettings() {
             this(RotationConfig.Human.INSTANCE);
@@ -963,8 +977,6 @@ public final class PathAPI {
             turnSpeed = base.getTurnSpeed();
             turnAcceleration = base.getTurnAcceleration();
             turnNoise = base.getTurnNoise();
-            keepTicks = base.getKeepTicks();
-            decayTicks = base.getDecayTicks();
         }
 
         private RotationSettings(RotationSettings o) {
@@ -972,8 +984,6 @@ public final class PathAPI {
             turnSpeed = o.turnSpeed;
             turnAcceleration = o.turnAcceleration;
             turnNoise = o.turnNoise;
-            keepTicks = o.keepTicks;
-            decayTicks = o.decayTicks;
         }
     }
 }
