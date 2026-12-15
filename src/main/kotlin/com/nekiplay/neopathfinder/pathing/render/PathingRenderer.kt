@@ -31,9 +31,8 @@ import kotlin.math.tan
  * World-space renderer for the ported pathing engine, drawn with VeinForge's render stack
  * ([VFRenderLayers] ribbon quads + vanilla line/box render types).
  *
- * Entry point: [renderInWorld]. It is self-contained — it builds its own camera-relative
- * [PoseStack] and pulls the [SubmitNodeCollector] from the [LevelRenderContext], so it does
- * NOT require [com.nekiplay.neopathfinder.util.RenderUtil.beginWorldRender] to be active.
+ * Entry point: [renderInWorld]. It is self-contained, building its own camera-relative
+ * [PoseStack] and pulling the [SubmitNodeCollector] from the [LevelRenderContext].
  * Wire it inside the Fabric `LevelRenderEvents.COLLECT_SUBMITS` hook, e.g.:
  *
  * ```java

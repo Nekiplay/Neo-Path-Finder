@@ -1,10 +1,8 @@
 package com.nekiplay.neopathfinder.mixin.client;
 
 import com.lambda.event.EventFlow;
-import com.nekiplay.neopathfinder.util.Egress;
 import com.nekiplay.neopathfinder.util.PacketGate;
 import com.lambda.event.events.PacketEvent;
-import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
@@ -27,13 +25,5 @@ public abstract class MixinConnection {
     private void neopathfinder$packetReceive(ChannelHandlerContext context, Packet<?> packet, CallbackInfo ci) {
         if (!PacketGate.enabled) return;
         EventFlow.INSTANCE.post(new PacketEvent.Receive.Pre(packet));
-    }
-
-    @Inject(
-        method = "sendPacket(Lnet/minecraft/network/protocol/Packet;Lio/netty/channel/ChannelFutureListener;Z)V",
-        at = @At("HEAD")
-    )
-    private void neopathfinder$packetSend(Packet<?> packet, ChannelFutureListener listener, boolean flush, CallbackInfo ci) {
-        Egress.count(packet);
     }
 }

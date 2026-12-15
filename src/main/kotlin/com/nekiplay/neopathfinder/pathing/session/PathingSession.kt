@@ -2,7 +2,6 @@ package com.nekiplay.neopathfinder.pathing.session
 
 import com.lambda.Lambda
 import com.lambda.context.SafeContext
-import com.lambda.interaction.managers.rotating.IRotationRequest.Companion.rotationRequest
 import com.lambda.interaction.managers.rotating.RotationManager
 import com.lambda.interaction.managers.rotating.RotationMode
 import com.nekiplay.neopathfinder.pathing.core.Stance
@@ -78,7 +77,7 @@ class PathingSession internal constructor(
 
 	fun telemetry(): Telemetry = telemetry.snapshot().copy(
 		leg = leg,
-		queuedWaypoints = remainingWaypoints().size + waypointRoute.queuedWaypoints,
+		queuedWaypoints = (request.waypoints.size - passedWaypoints).coerceAtLeast(0) + waypointRoute.queuedWaypoints,
 		sessionRestarts = launcher.restarts,
 		rehearsal = rehearsal?.view(),
 	)
@@ -171,6 +170,7 @@ class PathingSession internal constructor(
 	internal fun release(park: Boolean = false) {
 		launcher.cancel()
 		active = false
+		RotationManager.clear()
 		val parked = journey?.takeIf { park && request.waypoints.isEmpty() && rehearsal == null }
 		if (parked != null) PathingManager.park(parked) else journey?.cancel()
 		journey = null
@@ -194,8 +194,7 @@ class PathingSession internal constructor(
 	internal fun face(target: Double, pitch: Double? = null) {
 		request.runSafeAutomated {
 			RotationManager.actingAs(this@PathingSession) {
-				if (pitch == null) rotationRequest { yaw(target); exact() }.submit()
-				else rotationRequest { rotation(target, pitch); exact() }.submit()
+				pathingRotationRequest(this@PathingSession.request.rotationConfig, target, pitch).submit()
 			}
 		}
 	}

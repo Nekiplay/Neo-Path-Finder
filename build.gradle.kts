@@ -7,7 +7,6 @@ plugins {
 val baseGroup: String = findProperty("baseGroup") as String
 val mcVersion: String = findProperty("mcVersion") as String
 val modVersion = project.version.toString()
-val loomVersion: String = findProperty("loomVersion") as String
 val loaderVersion: String = findProperty("loaderVersion") as String
 val fabricApiVersion: String = findProperty("fabricApiVersion") as String
 val kotlinLoaderVersion: String = findProperty("kotlinLoaderVersion") as String
@@ -48,6 +47,8 @@ dependencies {
     annotationProcessor("org.projectlombok:lombok:1.18.42")
 
     implementation("com.google.guava:guava:33.2.1-jre")
+
+    testImplementation("junit:junit:4.13.2")
 }
 
 // Tasks:

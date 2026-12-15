@@ -92,18 +92,27 @@ object PathingManager : Manager<PathingRequest>(0) {
 
 	fun cancel() {
 		RotationManager.clear()
+		queuedRequest = null
+		parked?.cancel()
+		parked = null
 		waypointRoute.drop()
 		session?.cancel()
+		com.nekiplay.neopathfinder.util.PacketGate.capCatchUp = false
 	}
 
 	fun clear() {
 		RotationManager.clear()
+		queuedRequest = null
 		parked?.cancel()
 		parked = null
 		waypointRoute.drop()
 		session?.release()
 		session = null
 		PlanningDebugChannel.reset()
+		ServerCorrections.clearPlayer()
+		com.nekiplay.neopathfinder.util.PacketGate.enabled = false
+		com.nekiplay.neopathfinder.util.PacketGate.worldEvents = false
+		com.nekiplay.neopathfinder.util.PacketGate.capCatchUp = false
 	}
 
 	override fun AutomatedSafeContext.handleRequest(request: PathingRequest) {
@@ -134,6 +143,7 @@ object PathingManager : Manager<PathingRequest>(0) {
 
 		val walk = PathingSession(request, journey, waypointRoute)
 		session = walk
+		com.nekiplay.neopathfinder.util.PacketGate.capCatchUp = true
 		renderConfig = request.pathingRenderConfig
 
 		with(walk) { start() }
@@ -155,7 +165,7 @@ object PathingManager : Manager<PathingRequest>(0) {
 			}
 		}
 		listenUnsafe<PacketEvent.Receive.Pre> { event ->
-			ServerCorrections.record(event.packet, Lambda.mc.player?.id)
+			ServerCorrections.record(event.packet)
 		}
 		listenUnsafe<WorldEvent.ChunkEvent.Load> { event ->
 			val pos = event.chunk.pos
@@ -171,10 +181,25 @@ object PathingManager : Manager<PathingRequest>(0) {
 			waypointRoute.onChunkUnloaded(pos.x, pos.z, sections)
 		}
 		listen<TickEvent.Pre> {
-			if (session == null && parked == null && PlanningDebugChannel.isActive) PlanningDebugChannel.reset()
-			val engaged = session != null || parked != null
+			val pending = queuedRequest
+			if (pending != null) {
+				queuedRequest = null
+				val context = this
+				with(AutomatedSafeContext(context, pending)) { handleRequest(pending) }
+				pending.fresh = false
+			}
+			val warm = parked
+			if (warm != null && System.currentTimeMillis() - parkedAt > PARKED_JOURNEY_MILLIS) {
+				parked = null
+				warm.cancel()
+			}
+			val active = session?.active == true
+			val engaged = active || parked != null
+			if (!engaged && PlanningDebugChannel.isActive) PlanningDebugChannel.reset()
 			com.nekiplay.neopathfinder.util.PacketGate.enabled = engaged
 			com.nekiplay.neopathfinder.util.PacketGate.worldEvents = engaged
+			com.nekiplay.neopathfinder.util.PacketGate.capCatchUp = active
+			ServerCorrections.updatePlayer(player.id, player.position(), player.yRot, player.xRot, player.onGround())
 			val now = System.nanoTime()
 			if (lastTickAt != 0L && now - lastTickAt > 100_000_000L) {
 				Lambda.LOG.warn("client tick gap {} ms before pathing tick", (now - lastTickAt) / 1_000_000L)

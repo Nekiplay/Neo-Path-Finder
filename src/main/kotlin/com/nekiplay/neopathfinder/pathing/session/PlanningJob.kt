@@ -164,60 +164,64 @@ internal class PlanningJob(
 			journey.planner(leg).moves.catalog, legs, preparation.initial, preparation.profile, snapshot, preparation.seedConfig,
 			preparation.improverThreads, cancelled,
 		)
-		var plan = PlanRefiner.Plan(spine.plan.segments, spine.legTouches)
-		var best = spine
-		val versions = HashMap<Int, Pair<PlanRefiner.Plan, PublishedPath>>()
-		versions[spine.publicationSequence] = plan to spine
-		val offered = HashSet<Int>()
-		val improver = PlanImprover(refiner, plan, Random(System.nanoTime()))
-		var improvedAt = System.currentTimeMillis()
-		var certifyFailures = 0
-		while (!cancelled()) {
-			val performing = live || rehearsal?.performing == true
-			var minFrame = 0
-			if (performing) {
-				val runningSequence = execution.adoptedSequence().toInt()
-				val running = versions[runningSequence]
-				if (running != null && best.publicationSequence > runningSequence) {
-					if (execution.refusedSequence() >= best.publicationSequence) {
-						plan = running.first
-						best = running.second
-						improver.reset(plan)
-					} else if (offered.add(best.publicationSequence)) {
-						publish(best, true)
+		try {
+			var plan = PlanRefiner.Plan(spine.plan.segments, spine.legTouches)
+			var best = spine
+			val versions = HashMap<Int, Pair<PlanRefiner.Plan, PublishedPath>>()
+			versions[spine.publicationSequence] = plan to spine
+			val offered = HashSet<Int>()
+			val improver = PlanImprover(refiner, plan, Random(System.nanoTime()))
+			var improvedAt = System.currentTimeMillis()
+			var certifyFailures = 0
+			while (!cancelled()) {
+				val performing = live || rehearsal?.performing == true
+				var minFrame = 0
+				if (performing) {
+					val runningSequence = execution.adoptedSequence().toInt()
+					val running = versions[runningSequence]
+					if (running != null && best.publicationSequence > runningSequence) {
+						if (execution.refusedSequence() >= best.publicationSequence) {
+							plan = running.first
+							best = running.second
+							improver.reset(plan)
+						} else if (offered.add(best.publicationSequence)) {
+							publish(best, true)
+						}
 					}
+					minFrame = (execution.cursorFrame() ?: if (live) break else 0) + LIVE_REFINE_LEAD_FRAMES
+					if (plan.segments.none { it is PlanSegment.Move && it.startFrame >= minFrame }) break
+				} else if (System.currentTimeMillis() - improvedAt > IMPROVER_PATIENCE_MILLIS) break
+				val progress = "improving: ${plan.frames} frames after ${improver.iterations} tries"
+				enter(progress)
+				onRehearsalProgress(progress)
+				if (improver.iterations % IMPROVER_LOG_TRIES == 0) {
+					LOG.info("{}: {} frames after {} tries, outcomes {}, certify failures {}, grafts {}", label, plan.frames, improver.iterations, refiner.outcomes, certifyFailures, refiner.grafts)
 				}
-				minFrame = (execution.cursorFrame() ?: if (live) break else 0) + LIVE_REFINE_LEAD_FRAMES
-				if (plan.segments.none { it is PlanSegment.Move && it.startFrame >= minFrame }) break
-			} else if (System.currentTimeMillis() - improvedAt > IMPROVER_PATIENCE_MILLIS) break
-			val progress = "improving: ${plan.frames} frames after ${improver.iterations} tries"
-			enter(progress)
-			onRehearsalProgress(progress)
-			if (improver.iterations % IMPROVER_LOG_TRIES == 0) {
-				LOG.info("{}: {} frames after {} tries, outcomes {}, certify failures {}, grafts {}", label, plan.frames, improver.iterations, refiner.outcomes, certifyFailures, refiner.grafts)
+				val improved = improver.step(minFrame, annealing = !performing)
+				rehearsal?.temperature = improver.temperature.takeUnless { performing }
+				if (improved == null) continue
+				val certified = refiner.certify(improved)
+				if (certified == null) {
+					certifyFailures++
+					LOG.info("{}: a {}-frame candidate failed certification", label, improved.frames)
+					improver.reset(plan)
+					continue
+				}
+				plan = improved
+				val previous = best
+				best = stamp(certified, best.publicationSequence + 1)
+				PlanningDebugChannel.publishImprovement(ImprovementDiff.of(previous.plan, best.plan))
+				improvedAt = System.currentTimeMillis()
+				LOG.info("{} improved to {} frames after {} tries, {} ms", label, plan.frames, improver.iterations, System.currentTimeMillis() - began)
+				versions[best.publicationSequence] = plan to best
+				onRehearsal(RehearsalPoint(System.currentTimeMillis() - began, best.plan.tape.frameCount, "try ${improver.iterations}"), best)
+				if (performing && offered.add(best.publicationSequence)) publish(best, true)
 			}
-			val improved = improver.step(minFrame, annealing = !performing)
-			rehearsal?.temperature = improver.temperature.takeUnless { performing }
-			if (improved == null) continue
-			val certified = refiner.certify(improved)
-			if (certified == null) {
-				certifyFailures++
-				LOG.info("{}: a {}-frame candidate failed certification", label, improved.frames)
-				improver.reset(plan)
-				continue
-			}
-			plan = improved
-			val previous = best
-			best = stamp(certified, best.publicationSequence + 1)
-			PlanningDebugChannel.publishImprovement(ImprovementDiff.of(previous.plan, best.plan))
-			improvedAt = System.currentTimeMillis()
-			LOG.info("{} improved to {} frames after {} tries, {} ms", label, plan.frames, improver.iterations, System.currentTimeMillis() - began)
-			versions[best.publicationSequence] = plan to best
-			onRehearsal(RehearsalPoint(System.currentTimeMillis() - began, best.plan.tape.frameCount, "try ${improver.iterations}"), best)
-			if (performing && offered.add(best.publicationSequence)) publish(best, true)
+			LOG.info("{} finished: {} -> {} frames, {} expansions, {} grafts", label, spine.plan.tape.frameCount, best.plan.tape.frameCount, refiner.expansions, refiner.grafts)
+			return PathPlanResult.Planned(best)
+		} finally {
+			refiner.close()
 		}
-		LOG.info("{} finished: {} -> {} frames, {} expansions, {} grafts", label, spine.plan.tape.frameCount, best.plan.tape.frameCount, refiner.expansions, refiner.grafts)
-		return PathPlanResult.Planned(best)
 	}
 
 	private fun stamp(certified: MotionPlanResult.Success, sequence: Int) = PublishedPath(

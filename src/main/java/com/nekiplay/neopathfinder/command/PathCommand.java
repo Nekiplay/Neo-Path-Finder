@@ -11,6 +11,8 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.nekiplay.neopathfinder.api.PathAPI;
 import com.nekiplay.neopathfinder.pathing.api.PathingService;
 import com.nekiplay.neopathfinder.pathing.search.PublishedPath;
@@ -174,17 +176,39 @@ public final class PathCommand {
         int run(CommandContext<FabricClientCommandSource> context, BlockPos pos);
     }
 
+    private static final SimpleCommandExceptionType BAD_COORDINATE =
+            new SimpleCommandExceptionType(() -> "Expected a coordinate");
+
     /** Reads one whitespace-delimited token; unlike word() it accepts {@code ~} relatives. */
     private static final ArgumentType<String> COORD = new ArgumentType<>() {
         @Override
-        public String parse(StringReader reader) {
+        public String parse(StringReader reader) throws CommandSyntaxException {
             int start = reader.getCursor();
             while (reader.canRead() && reader.peek() != ' ') {
                 reader.skip();
             }
-            return reader.getString().substring(start, reader.getCursor());
+            String token = reader.getString().substring(start, reader.getCursor());
+            if (!isCoordinate(token)) {
+                throw BAD_COORDINATE.createWithContext(reader);
+            }
+            return token;
         }
     };
+
+    private static boolean isCoordinate(String token) {
+        if (token.isEmpty()) {
+            return false;
+        }
+        if (token.equals("~")) {
+            return true;
+        }
+        try {
+            String number = token.startsWith("~") ? token.substring(1) : token;
+            return Double.isFinite(Double.parseDouble(number));
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
 
     /**
      * Builds {@code <name> x y z} (or bare {@code x y z} when name is null).

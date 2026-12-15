@@ -11,13 +11,19 @@ import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.chunk.LevelChunkSection
 
+internal data class WaypointGroup(val through: List<Stance>, val goal: Stance) {
+	val size: Int get() = through.size + 1
+}
+
+internal fun groupWaypoints(waypoints: List<Stance>, arrival: ArrivalMode): List<WaypointGroup> = when (arrival) {
+	ArrivalMode.WALK_THROUGH ->
+		if (waypoints.isEmpty()) emptyList() else listOf(WaypointGroup(waypoints.dropLast(1), waypoints.last()))
+	ArrivalMode.STAND_STILL -> waypoints.map { WaypointGroup(emptyList(), it) }
+}
+
 internal class WaypointRoute {
 
-	private class Group(val through: List<Stance>, val goal: Stance) {
-		val size: Int get() = through.size + 1
-	}
-
-	private val queue = ArrayDeque<Group>()
+	private val queue = ArrayDeque<WaypointGroup>()
 	private var automated: Automated? = null
 
 	var expectedLeg: Stance? = null
@@ -31,11 +37,7 @@ internal class WaypointRoute {
 		drop()
 		if (waypoints.isEmpty()) return null
 		this.automated = automated
-		val groups = if (automated.pathingConfig.waypointArrival == ArrivalMode.WALK_THROUGH) {
-			listOf(Group(waypoints.dropLast(1), waypoints.last()))
-		} else {
-			waypoints.map { Group(emptyList(), it) }
-		}
+		val groups = groupWaypoints(waypoints, automated.pathingConfig.waypointArrival)
 		val first = groups.first()
 		queue.addAll(groups.drop(1))
 		expectedLeg = first.goal
@@ -59,7 +61,7 @@ internal class WaypointRoute {
 	fun primeNextLeg(player: LocalPlayer, request: PathingRequest, running: PublishedPath?) {
 		val next = queue.firstOrNull() ?: return
 		if (running == null || running.partial) return
-		val terminal = running.plan.frames.lastOrNull()?.state ?: return
+		val terminal = running.plan.frames.lastOrNull()?.state?.copy(isJumping = false) ?: return
 		val resolved = resolveGoalStance(player, next.goal)
 		if (nextJourney?.goal == resolved) return
 		nextJourney?.cancel()

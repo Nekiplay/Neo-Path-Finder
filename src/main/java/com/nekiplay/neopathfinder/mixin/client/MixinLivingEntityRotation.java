@@ -11,9 +11,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Silent head/body rotation, kept separate from MixinLivingEntity because
- * Baritone also redirects jumpFromGround there and a duplicate redirect makes
- * the whole mixin class get skipped.
+ * Silent head/body rotation for the local player.
  */
 @Mixin(LivingEntity.class)
 public abstract class MixinLivingEntityRotation {

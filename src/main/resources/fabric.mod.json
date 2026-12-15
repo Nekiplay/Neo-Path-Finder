@@ -3,14 +3,14 @@
   "id": "${modid}",
   "version": "${version}",
   "name": "${modName}",
-  "description": "NeoPathfinder - vanilla-exact pathfinder for Minecraft 26.2 (built by GrishMahat/NorySight/ItNory)",
+  "description": "NeoPathfinder - vanilla-accurate pathfinder for Minecraft 26.2",
   "authors": [
     "GrishMahat",
     "NorySight",
     "ItNory"
   ],
   "contact": {},
-  "license": "All Rights Reserved",
+  "license": "LGPL-3.0-only",
   "icon": "assets/neopathfinder/icon.png",
   "environment": "client",
   "accessWidener": "neopathfinder.accesswidener",
