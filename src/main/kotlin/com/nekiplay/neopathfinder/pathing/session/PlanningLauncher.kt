@@ -31,6 +31,9 @@ internal class PlanningLauncher(private val walk: PathingSession) {
 	private var successor: PlanningSession? = null
 	private var successorPath: PublishedPath? = null
 	private var successorJoin = -1
+	private var firstLaunch = true
+
+	val successorReady: Boolean get() = successorJoin < 0 && successorPath != null
 
 	fun cancel() {
 		val planning = current
@@ -130,6 +133,18 @@ internal class PlanningLauncher(private val walk: PathingSession) {
 			walk.journey?.cancel()
 			PlanningJourney.open(preparation, player).also { walk.journey = it }
 		}
+		val cached = if (walk.rehearsal == null) currentJourney.cachedPlan(preparation) else null
+		if (cached != null && with(walk.alignment) { startDrift(cached) <= AlignmentController.START_DRIFT_TOLERANCE }) {
+			val path = cached.copy(planMillis = System.currentTimeMillis() - preparation.startedMillis, publicationSequence = 1)
+			PlanningDebugChannel.publishRoute(path.route)
+			with(walk.admission) { begin(path) }
+			if (walk.state is State.Executing || walk.state is State.Aligning) {
+				launch(session, preparation, currentJourney, resumed)
+				walk.advanceWorld()
+				return
+			}
+			currentJourney.forgetPlan()
+		}
 		launch(session, preparation, currentJourney, resumed)
 		walk.advanceWorld()
 	}
@@ -173,7 +188,10 @@ internal class PlanningLauncher(private val walk: PathingSession) {
 			return concludeRehearsal(rehearsal, checkNotNull(result))
 		}
 		when (val completed = checkNotNull(result)) {
-			is PathPlanResult.Planned -> with(walk.admission) { adopt(completed.path) }
+			is PathPlanResult.Planned -> {
+				with(walk.admission) { adopt(completed.path) }
+				if (completed.path.partial && walk.replay?.path === completed.path) planSuccessor()
+			}
 			is PathPlanResult.Failed -> {
 				if (completed.mobs) throughMobsUntil = System.currentTimeMillis() + THROUGH_MOBS_MILLIS
 				if (walk.replay != null) {
@@ -313,6 +331,7 @@ internal class PlanningLauncher(private val walk: PathingSession) {
 			return
 		}
 		if (session !== current) return
+		session.preparation?.let { preparation -> walk.journey?.rememberPlan(preparation, path) }
 		when {
 			walk.replay != null && running -> with(walk.admission) { adopt(path) }
 			walk.replay == null && walk.alignment.pendingPath != null -> walk.alignment.beginAligning(path)
@@ -330,6 +349,10 @@ internal class PlanningLauncher(private val walk: PathingSession) {
 
 	private fun SafeContext.launch(session: PlanningSession, preparation: PlanningPreparation, journey: PlanningJourney, resumed: Boolean) {
 		session.launchRevision = journey.world.revision
+		session.preparation = preparation
+		val opening = firstLaunch && !resumed && walk.rehearsal == null &&
+			walk.replay == null && walk.alignment.pendingPath == null
+		firstLaunch = false
 		val job = PlanningJob(
 			preparation = preparation,
 			journey = journey,
@@ -340,6 +363,7 @@ internal class PlanningLauncher(private val walk: PathingSession) {
 			onRehearsal = { point, path -> mc.execute { rehearsed(session, point, path) } },
 			onRehearsalProgress = { progress -> rehearsalProgress(session, progress) },
 			resumed = resumed,
+			tryOpening = opening,
 			throughMobs = System.currentTimeMillis() < throughMobsUntil,
 		)
 		session.job = job

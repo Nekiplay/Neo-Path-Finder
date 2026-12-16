@@ -6,6 +6,7 @@ import com.nekiplay.neopathfinder.pathing.core.PLANNER_THREAD_PRIORITY
 import com.nekiplay.neopathfinder.pathing.debug.ImprovementDiff
 import com.nekiplay.neopathfinder.pathing.debug.PlanDump
 import com.nekiplay.neopathfinder.pathing.debug.PlanningDebugChannel
+import com.nekiplay.neopathfinder.pathing.physics.SimulationEnvironmentException
 import com.nekiplay.neopathfinder.pathing.search.ExecutionFeedback
 import com.nekiplay.neopathfinder.pathing.search.MotionPlanResult
 import com.nekiplay.neopathfinder.pathing.search.PlanImprover
@@ -32,6 +33,7 @@ internal class PlanningJob(
 	private val onRehearsal: (RehearsalPoint, PublishedPath) -> Unit = { _, _ -> },
 	private val onRehearsalProgress: (String) -> Unit = {},
 	private val resumed: Boolean = false,
+	private val tryOpening: Boolean = false,
 	val throughMobs: Boolean = false,
 ) {
 	private val world = journey.world
@@ -83,6 +85,18 @@ internal class PlanningJob(
 	private fun run(): PathPlanResult = if (cancelled()) PathPlanResult.Cancelled else plan()
 
 	private fun plan(): PathPlanResult {
+		if (tryOpening && coarse.frame(leg) == null) {
+			val revision = world.revision
+			val opening = try {
+				openingWalk(preparation, snapshot, revision, cancelled)
+			} catch (_: SimulationEnvironmentException) {
+				// Missing terrain can still become available to the full search.
+				null
+			}
+			if (opening != null && revision == world.revision && !cancelled() &&
+				coarse.failure(leg, start) == null && coarse.frame(leg) == null
+			) return PathPlanResult.Planned(opening)
+		}
 		val began = System.nanoTime()
 		enter("awaiting a coarse route from $start")
 		val frame = (if (resumed) coarse.resumable(leg, start, SpeedClass.of(preparation.initial.velocity.horizontalDistance())) else null)
@@ -164,60 +178,64 @@ internal class PlanningJob(
 			journey.planner(leg).moves.catalog, legs, preparation.initial, preparation.profile, snapshot, preparation.seedConfig,
 			preparation.improverThreads, cancelled,
 		)
-		var plan = PlanRefiner.Plan(spine.plan.segments, spine.legTouches)
-		var best = spine
-		val versions = HashMap<Int, Pair<PlanRefiner.Plan, PublishedPath>>()
-		versions[spine.publicationSequence] = plan to spine
-		val offered = HashSet<Int>()
-		val improver = PlanImprover(refiner, plan, Random(System.nanoTime()))
-		var improvedAt = System.currentTimeMillis()
-		var certifyFailures = 0
-		while (!cancelled()) {
-			val performing = live || rehearsal?.performing == true
-			var minFrame = 0
-			if (performing) {
-				val runningSequence = execution.adoptedSequence().toInt()
-				val running = versions[runningSequence]
-				if (running != null && best.publicationSequence > runningSequence) {
-					if (execution.refusedSequence() >= best.publicationSequence) {
-						plan = running.first
-						best = running.second
-						improver.reset(plan)
-					} else if (offered.add(best.publicationSequence)) {
-						publish(best, true)
+		try {
+			var plan = PlanRefiner.Plan(spine.plan.segments, spine.legTouches)
+			var best = spine
+			val versions = HashMap<Int, Pair<PlanRefiner.Plan, PublishedPath>>()
+			versions[spine.publicationSequence] = plan to spine
+			val offered = HashSet<Int>()
+			val improver = PlanImprover(refiner, plan, Random(System.nanoTime()))
+			var improvedAt = System.currentTimeMillis()
+			var certifyFailures = 0
+			while (!cancelled()) {
+				val performing = live || rehearsal?.performing == true
+				var minFrame = 0
+				if (performing) {
+					val runningSequence = execution.adoptedSequence().toInt()
+					val running = versions[runningSequence]
+					if (running != null && best.publicationSequence > runningSequence) {
+						if (execution.refusedSequence() >= best.publicationSequence) {
+							plan = running.first
+							best = running.second
+							improver.reset(plan)
+						} else if (offered.add(best.publicationSequence)) {
+							publish(best, true)
+						}
 					}
+					minFrame = (execution.cursorFrame() ?: if (live) break else 0) + LIVE_REFINE_LEAD_FRAMES
+					if (plan.segments.none { it is PlanSegment.Move && it.startFrame >= minFrame }) break
+				} else if (System.currentTimeMillis() - improvedAt > IMPROVER_PATIENCE_MILLIS) break
+				val progress = "improving: ${plan.frames} frames after ${improver.iterations} tries"
+				enter(progress)
+				onRehearsalProgress(progress)
+				if (improver.iterations % IMPROVER_LOG_TRIES == 0) {
+					LOG.info("{}: {} frames after {} tries, outcomes {}, certify failures {}, grafts {}", label, plan.frames, improver.iterations, refiner.outcomes, certifyFailures, refiner.grafts)
 				}
-				minFrame = (execution.cursorFrame() ?: if (live) break else 0) + LIVE_REFINE_LEAD_FRAMES
-				if (plan.segments.none { it is PlanSegment.Move && it.startFrame >= minFrame }) break
-			} else if (System.currentTimeMillis() - improvedAt > IMPROVER_PATIENCE_MILLIS) break
-			val progress = "improving: ${plan.frames} frames after ${improver.iterations} tries"
-			enter(progress)
-			onRehearsalProgress(progress)
-			if (improver.iterations % IMPROVER_LOG_TRIES == 0) {
-				LOG.info("{}: {} frames after {} tries, outcomes {}, certify failures {}, grafts {}", label, plan.frames, improver.iterations, refiner.outcomes, certifyFailures, refiner.grafts)
+				val improved = improver.step(minFrame, annealing = !performing)
+				rehearsal?.temperature = improver.temperature.takeUnless { performing }
+				if (improved == null) continue
+				val certified = refiner.certify(improved)
+				if (certified == null) {
+					certifyFailures++
+					LOG.info("{}: a {}-frame candidate failed certification", label, improved.frames)
+					improver.reset(plan)
+					continue
+				}
+				plan = improved
+				val previous = best
+				best = stamp(certified, best.publicationSequence + 1)
+				PlanningDebugChannel.publishImprovement(ImprovementDiff.of(previous.plan, best.plan))
+				improvedAt = System.currentTimeMillis()
+				LOG.info("{} improved to {} frames after {} tries, {} ms", label, plan.frames, improver.iterations, System.currentTimeMillis() - began)
+				versions[best.publicationSequence] = plan to best
+				onRehearsal(RehearsalPoint(System.currentTimeMillis() - began, best.plan.tape.frameCount, "try ${improver.iterations}"), best)
+				if (performing && offered.add(best.publicationSequence)) publish(best, true)
 			}
-			val improved = improver.step(minFrame, annealing = !performing)
-			rehearsal?.temperature = improver.temperature.takeUnless { performing }
-			if (improved == null) continue
-			val certified = refiner.certify(improved)
-			if (certified == null) {
-				certifyFailures++
-				LOG.info("{}: a {}-frame candidate failed certification", label, improved.frames)
-				improver.reset(plan)
-				continue
-			}
-			plan = improved
-			val previous = best
-			best = stamp(certified, best.publicationSequence + 1)
-			PlanningDebugChannel.publishImprovement(ImprovementDiff.of(previous.plan, best.plan))
-			improvedAt = System.currentTimeMillis()
-			LOG.info("{} improved to {} frames after {} tries, {} ms", label, plan.frames, improver.iterations, System.currentTimeMillis() - began)
-			versions[best.publicationSequence] = plan to best
-			onRehearsal(RehearsalPoint(System.currentTimeMillis() - began, best.plan.tape.frameCount, "try ${improver.iterations}"), best)
-			if (performing && offered.add(best.publicationSequence)) publish(best, true)
+			LOG.info("{} finished: {} -> {} frames, {} expansions, {} grafts", label, spine.plan.tape.frameCount, best.plan.tape.frameCount, refiner.expansions, refiner.grafts)
+			return PathPlanResult.Planned(best)
+		} finally {
+			refiner.close()
 		}
-		LOG.info("{} finished: {} -> {} frames, {} expansions, {} grafts", label, spine.plan.tape.frameCount, best.plan.tape.frameCount, refiner.expansions, refiner.grafts)
-		return PathPlanResult.Planned(best)
 	}
 
 	private fun stamp(certified: MotionPlanResult.Success, sequence: Int) = PublishedPath(
@@ -243,28 +261,40 @@ internal class PlanningJob(
 		return PathPlanResult.Failed(reason)
 	}
 
-	private fun walk(follower: CoarseFollower): PathPlanResult = walkHorizon(
-		follower.route, journey.planner(leg), preparation.initial, preparation.profile, snapshot, preparation.seedConfig, execution,
-		publish = { path, running ->
-			publications++
-			publish(path, running)
-		},
-		started = preparation.startedMillis,
-		searchConfig = preparation.searchConfig,
-		cancelled = cancelled,
-		finalGoal = preparation.finalGoal,
-		world = follower,
-		field = follower.field,
-		probe = probe,
-		onConcluded = {
-			record(it)
-			LOG.info("Trajectory search {} -> {}: {} {}", start, preparation.finalGoal, it, follower.ledger)
-			PlanningDebugChannel.publishExhaustion(it, follower.ledger)
-		},
-		legs = follower,
-		parallelism = preparation.plannerThreads,
-		rootEdits = rootEdits(),
-	)
+	private fun walk(follower: CoarseFollower): PathPlanResult {
+		val startedNanos = System.nanoTime()
+		return walkHorizon(
+			follower.route, journey.planner(leg), preparation.initial, preparation.profile, snapshot, preparation.seedConfig, execution,
+			publish = { path, running ->
+				publications++
+				publish(path, running)
+			},
+			started = preparation.startedMillis,
+			searchConfig = preparation.searchConfig,
+			cancelled = cancelled,
+			finalGoal = preparation.finalGoal,
+			world = follower,
+			field = follower.field,
+			probe = probe,
+			onConcluded = {
+				record(it)
+				if (LOG.isDebugEnabled) {
+					val elapsed = (System.nanoTime() - startedNanos).coerceAtLeast(1L)
+					val runtime = Runtime.getRuntime()
+					LOG.debug(
+						"Trajectory elapsedMs={} expansionsPerSecond={} heapUsedBytes={}",
+						elapsed / 1_000_000L, it.expansions * 1_000_000_000L / elapsed,
+						runtime.totalMemory() - runtime.freeMemory(),
+					)
+				}
+				LOG.info("Trajectory search {} -> {}: {} {}", start, preparation.finalGoal, it, follower.ledger)
+				PlanningDebugChannel.publishExhaustion(it, follower.ledger)
+			},
+			legs = follower,
+			parallelism = preparation.plannerThreads,
+			rootEdits = rootEdits(),
+		)
+	}
 
 	private fun rootEdits(): List<CellEdit> = if (preparation.seedConfig.closeDoors) journey.changedToggles() else emptyList()
 

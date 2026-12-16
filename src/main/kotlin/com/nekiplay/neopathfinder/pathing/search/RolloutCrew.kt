@@ -4,81 +4,100 @@ import com.nekiplay.neopathfinder.pathing.core.PLANNER_THREAD_PRIORITY
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.LockSupport
 
-internal class RolloutCrew(workers: Int, private val rollouts: AnchorRollout) {
-	class Round(val batch: List<AnchorRollout.PreparedRollout>) {
-		val next = AtomicInteger()
-		val unfinished = AtomicInteger(batch.size)
-	}
+/**
+ * Persistent workers for parallel rollout batches. A crew can be reused across
+ * searches (for example every plan improver step); only [close] stops its threads.
+ */
+internal class RolloutCrew(workers: Int) {
+    class Round internal constructor() {
+        @Volatile internal var rollouts: AnchorRollout? = null
+        @Volatile internal var batch: List<AnchorRollout.PreparedRollout> = emptyList()
+        internal val next = AtomicInteger()
+        internal val unfinished = AtomicInteger()
+    }
 
-	@Volatile
-	private var round: Round? = null
+    @Volatile
+    private var round: Round? = null
 
-	@Volatile
-	private var closed = false
+    @Volatile
+    private var closed = false
 
-	private val threads = List(workers) { index ->
-		Thread({ work(adaptive = index >= HOT_WORKERS) }, "PathPlanner-rollout-$index").apply {
-			isDaemon = true
-			priority = PLANNER_THREAD_PRIORITY
-			start()
-		}
-	}
+    private val threads = List(workers) { index ->
+        Thread({ work(adaptive = index >= HOT_WORKERS) }, "PathPlanner-rollout-$index").apply {
+            isDaemon = true
+            priority = PLANNER_THREAD_PRIORITY
+            start()
+        }
+    }
 
-	fun run(batch: List<AnchorRollout.PreparedRollout>) = finish(start(batch))
+    fun run(rollouts: AnchorRollout, batch: List<AnchorRollout.PreparedRollout>) =
+        finish(start(rollouts, batch))
 
-	fun start(batch: List<AnchorRollout.PreparedRollout>): Round {
-		val current = Round(batch)
-		round = current
-		threads.forEach(LockSupport::unpark)
-		return current
-	}
+    fun start(rollouts: AnchorRollout, batch: List<AnchorRollout.PreparedRollout>): Round {
+        val current = Round()
+        current.rollouts = rollouts
+        current.batch = batch
+        current.unfinished.set(batch.size)
+        round = current
+        threads.forEach(LockSupport::unpark)
+        return current
+    }
 
-	fun finish(current: Round) {
-		claim(current)
-		while (current.unfinished.get() > 0) Thread.onSpinWait()
-	}
+    fun finish(current: Round) {
+        claim(current)
+        var spins = 0
+        while (current.unfinished.get() > 0) {
+            if (spins++ < FINISH_SPINS) Thread.onSpinWait()
+            else LockSupport.parkNanos(FINISH_PARK_NANOS)
+        }
+    }
 
-	fun close() {
-		closed = true
-		threads.forEach(LockSupport::unpark)
-	}
+    fun close() {
+        closed = true
+        threads.forEach(LockSupport::unpark)
+    }
 
-	private fun work(adaptive: Boolean) {
-		var seen: Round? = null
-		var limit = MAX_SPINS
-		while (!closed) {
-			var spins = 0
-			var current = round
-			while (current === seen && !closed) {
-				if (spins < limit) {
-					spins++
-					Thread.onSpinWait()
-				} else LockSupport.park(this)
-				current = round
-			}
-			if (adaptive) limit = if (spins < limit) minOf(limit * 2, MAX_SPINS) else maxOf(limit / 2, MIN_SPINS)
-			seen = current
-			if (current != null) claim(current)
-		}
-	}
+    private fun work(adaptive: Boolean) {
+        var seen: Round? = null
+        var limit = MAX_SPINS
+        while (!closed) {
+            var spins = 0
+            var current = round
+            while (current === seen && !closed) {
+                if (spins < limit) {
+                    spins++
+                    Thread.onSpinWait()
+                } else LockSupport.park(this)
+                current = round
+            }
+            if (adaptive) limit = if (spins < limit) minOf(limit * 2, MAX_SPINS) else maxOf(limit / 2, MIN_SPINS)
+            seen = current
+            if (current != null) claim(current)
+        }
+    }
 
-	private fun claim(current: Round) {
-		while (true) {
-			val index = current.next.getAndIncrement()
-			if (index >= current.batch.size) return
-			try {
-				rollouts.execute(current.batch[index])
-			} finally {
-				current.unfinished.decrementAndGet()
-			}
-		}
-	}
+    private fun claim(current: Round) {
+        val batch = current.batch
+        while (true) {
+            val index = current.next.getAndIncrement()
+            if (index >= batch.size) return
+            try {
+                current.rollouts?.execute(batch[index])
+            } finally {
+                current.unfinished.decrementAndGet()
+            }
+        }
+    }
 
-	private companion object {
-		const val HOT_WORKERS = 3
+    private companion object {
+        const val HOT_WORKERS = 3
 
-		const val MIN_SPINS = 100
+        const val MIN_SPINS = 100
 
-		const val MAX_SPINS = 2_000
-	}
+        const val MAX_SPINS = 2_000
+
+        const val FINISH_SPINS = 64
+
+        const val FINISH_PARK_NANOS = 100_000L
+    }
 }

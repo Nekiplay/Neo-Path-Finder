@@ -125,7 +125,7 @@ function M.start()
     API:start()
 end
 
---- Stops following and clears the queue.
+--- Stops following; queued waypoints are kept.
 function M.stop(reason)
     if reason ~= nil then
         API:stop(tostring(reason))
@@ -467,22 +467,16 @@ function M.get_rotation_profile()
     }
 end
 
-function M.set_turn_speed(degrees_per_second) API:setTurnSpeed(degrees_per_second + 0.0) end
+function M.set_turn_speed(degrees_per_tick) API:setTurnSpeed(degrees_per_tick + 0.0) end
 function M.get_turn_speed() return API:getTurnSpeed() end
 
-function M.set_turn_acceleration(degrees_per_second_squared)
-    API:setTurnAcceleration(degrees_per_second_squared + 0.0)
+function M.set_turn_acceleration(degrees_per_tick_squared)
+    API:setTurnAcceleration(degrees_per_tick_squared + 0.0)
 end
 function M.get_turn_acceleration() return API:getTurnAcceleration() end
 
 function M.set_turn_noise(degrees) API:setTurnNoise(degrees + 0.0) end
 function M.get_turn_noise() return API:getTurnNoise() end
-
-function M.set_rotation_keep_ticks(ticks) API:setRotationKeepTicks(math.floor(ticks)) end
-function M.get_rotation_keep_ticks() return API:getRotationKeepTicks() end
-
-function M.set_rotation_decay_ticks(ticks) API:setRotationDecayTicks(math.floor(ticks)) end
-function M.get_rotation_decay_ticks() return API:getRotationDecayTicks() end
 
 -- callbacks ------------------------------------------------------------
 
