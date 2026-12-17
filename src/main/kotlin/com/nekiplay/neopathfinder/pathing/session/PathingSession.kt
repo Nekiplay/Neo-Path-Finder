@@ -69,7 +69,8 @@ class PathingSession internal constructor(
 
 	private var recoveryStreak = 0
 	private var recoveredAt: Vec3? = null
-
+	private var appliedConfigSignature = request.pathingConfig.configSignature()
+	private var appliedRotationSignature = request.rotationConfig.plannerRotationSignature()
 	internal val alignment = AlignmentController(this)
 	internal val launcher = PlanningLauncher(this)
 	internal val admission = TapeAdmission(this)
@@ -99,6 +100,8 @@ class PathingSession internal constructor(
 
 	fun SafeContext.tick() {
 		assertClientThread()
+		if (!active) return
+		applySettingsChanges()
 		if (!active) return
 		advanceWorld()
 		if (!active) return
@@ -326,6 +329,37 @@ class PathingSession internal constructor(
 
 	private var liveProfileAge = Int.MIN_VALUE
 	private var liveProfileCache: PlayerPhysicsProfile? = null
+
+	private fun SafeContext.applySettingsChanges() {
+		val configSignature = request.pathingConfig.configSignature()
+		val rotationSignature = request.rotationConfig.plannerRotationSignature()
+		if (configSignature == appliedConfigSignature && rotationSignature == appliedRotationSignature) return
+		appliedConfigSignature = configSignature
+		appliedRotationSignature = rotationSignature
+		liveProfileCache = null
+		liveProfileAge = Int.MIN_VALUE
+		val live = rehearsal != null && state !is State.Idle && state !is State.Complete && state !is State.Failed ||
+				state is State.Planning || state is State.Rehearsing || state is State.Aligning || state is State.Executing ||
+				launcher.current != null || replay != null || alignment.pendingPath != null
+		if (!live) return
+		rehearsal?.invalidate()
+		journey?.cancel()
+		journey = null
+		launcher.reset()
+		launcher.resumeRoute = false
+		replay = null
+		alignment.reset()
+		tickInput = ALIGNMENT_INPUT
+		state = State.Settling(goalLabel())
+		warn("Replanning after settings changed; the new configuration is now active.", PATHING_SOURCE)
+	}
+
+	internal fun preparationApplied(preparation: PlanningPreparation) {
+		appliedConfigSignature = preparation.configSignature
+		appliedRotationSignature = preparation.rotationSignature
+		liveProfileCache = null
+		liveProfileAge = Int.MIN_VALUE
+	}
 
 	internal fun SafeContext.liveProfile(): PlayerPhysicsProfile {
 		val cached = liveProfileCache

@@ -299,7 +299,7 @@ end
 
 -- behaviour ------------------------------------------------------------
 
---- Allow/forbid sprinting; takes effect on the next start()/go().
+--- Allow/forbid sprinting; applies live, including to the path being planned or followed.
 function M.set_sprint(allowed)
     API:setSprintAllowed(allowed and true or false)
 end
@@ -309,7 +309,7 @@ function M.is_sprint_allowed()
 end
 
 -- pathing config -------------------------------------------------------
--- Every setter snapshots at start()/go(); a running path keeps its config.
+-- Every setter applies live: changes reach planning/execution immediately and replan when needed.
 
 function M.set_save_food(enabled) API:setSaveFood(enabled and true or false) end
 function M.is_save_food() return API:isSaveFood() end

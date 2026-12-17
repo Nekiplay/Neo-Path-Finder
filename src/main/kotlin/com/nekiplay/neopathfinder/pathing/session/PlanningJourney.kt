@@ -112,6 +112,8 @@ internal class PlanningJourney private constructor(
 
 	fun compatibleWith(preparation: PlanningPreparation): Boolean =
 		goal == preparation.finalGoal && origin.moveOptions == preparation.moveOptions && origin.searchDistance == preparation.searchDistance &&
+				origin.configSignature == preparation.configSignature &&
+				origin.rotationSignature == preparation.rotationSignature &&
 				origin.profile.isCompatibleWith(preparation.profile) &&
 				origin.waypoints.size >= preparation.waypoints.size &&
 				origin.waypoints.takeLast(preparation.waypoints.size) == preparation.waypoints
@@ -144,6 +146,8 @@ internal fun compatiblePlan(old: PlanningPreparation, new: PlanningPreparation):
 		old.waypoints == new.waypoints &&
 		old.alternatives == new.alternatives &&
 		old.routeOnly == new.routeOnly &&
+		old.configSignature == new.configSignature &&
+		old.rotationSignature == new.rotationSignature &&
 		old.moveOptions == new.moveOptions &&
 		old.searchDistance == new.searchDistance &&
 		old.profile.isCompatibleWith(new.profile) &&

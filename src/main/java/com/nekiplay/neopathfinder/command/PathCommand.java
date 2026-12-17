@@ -30,6 +30,10 @@ import net.minecraft.world.phys.Vec3;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.DoubleConsumer;
+import java.util.function.IntConsumer;
 
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument;
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
@@ -140,6 +144,76 @@ public final class PathCommand {
                                 .executes(context -> setLiveImprover(!PathAPI.isLiveImprover()))
                                 .then(argument("state", StringArgumentType.word())
                                         .executes(context -> setLiveImprover(StringArgumentType.getString(context, "state")))))
+
+                        .then(booleanSetting("allowclimbing", "Allow climbing",
+                                PathAPI::isAllowClimbing, PathAPI::setAllowClimbing))
+                        .then(booleanSetting("allowswimming", "Allow swimming",
+                                PathAPI::isAllowSwimming, PathAPI::setAllowSwimming))
+                        .then(booleanSetting("allowdiving", "Allow diving",
+                                PathAPI::isAllowDiving, PathAPI::setAllowDiving))
+                        .then(doubleSetting("diveseconds", "Dive seconds", 0.0, PathAPI::setDiveSeconds))
+                        .then(booleanSetting("unlimitedair", "Unlimited air",
+                                PathAPI::isUnlimitedAir, PathAPI::setUnlimitedAir))
+                        .then(intSetting("maxjumpspan", "Max jump span", 2, PathAPI::setMaxJumpSpan))
+                        .then(booleanSetting("allowneojumps", "Allow neo jumps",
+                                PathAPI::isAllowNeoJumps, PathAPI::setAllowNeoJumps))
+                        .then(booleanSetting("allowslimebounces", "Allow slime bounces",
+                                PathAPI::isAllowSlimeBounces, PathAPI::setAllowSlimeBounces))
+                        .then(intSetting("maxbouncedrop", "Max bounce drop", 3, PathAPI::setMaxBounceDrop))
+                        .then(booleanSetting("opendoors", "Open doors",
+                                PathAPI::isOpenDoors, PathAPI::setOpenDoors))
+                        .then(booleanSetting("closedoors", "Close doors",
+                                PathAPI::isCloseDoors, PathAPI::setCloseDoors))
+                        .then(booleanSetting("avoidfire", "Avoid fire",
+                                PathAPI::isAvoidFire, PathAPI::setAvoidFire))
+                        .then(booleanSetting("avoidcacti", "Avoid cacti",
+                                PathAPI::isAvoidCacti, PathAPI::setAvoidCacti))
+                        .then(booleanSetting("sneakonmagma", "Sneak on magma",
+                                PathAPI::isSneakOnMagma, PathAPI::setSneakOnMagma))
+                        .then(booleanSetting("avoidlavaedges", "Avoid lava edges",
+                                PathAPI::isAvoidLavaEdges, PathAPI::setAvoidLavaEdges))
+                        .then(booleanSetting("avoidmobs", "Avoid mobs",
+                                PathAPI::isAvoidMobs, PathAPI::setAvoidMobs))
+                        .then(booleanSetting("ignorefalldamage", "Ignore fall damage",
+                                PathAPI::isIgnoreFallDamage, PathAPI::setIgnoreFallDamage))
+                        .then(doubleSetting("falldamagelimit", "Fall damage limit", 0.0,
+                                PathAPI::setFallDamageLimit))
+                        .then(doubleSetting("goalradius", "Goal radius", 0.0, PathAPI::setGoalRadius))
+                        .then(booleanSetting("toucharrival", "Touch arrival",
+                                PathAPI::isTouchArrival, PathAPI::setTouchArrival))
+                        .then(doubleSetting("touchrestradius", "Touch rest radius", 0.0,
+                                PathAPI::setTouchRestRadius))
+                        .then(waypointArrivalSetting("waypointarrival"))
+                        .then(waypointArrivalSetting("arrival"))
+                        .then(doubleSetting("frontierticksperblock", "Frontier ticks per block", 0.0,
+                                PathAPI::setFrontierTicksPerBlock))
+                        .then(intSetting("horizonrunwayframes", "Horizon runway frames", 0,
+                                PathAPI::setHorizonRunwayFrames))
+                        .then(intSetting("horizoncommitframes", "Horizon commit frames", 1,
+                                PathAPI::setHorizonCommitFrames))
+                        .then(intSetting("coarseexpansionbudget", "Coarse expansion budget", 0,
+                                PathAPI::setCoarseExpansionBudget))
+                        .then(intSetting("windowexpansionbudget", "Window expansion budget", 1,
+                                PathAPI::setWindowExpansionBudget))
+                        .then(intSetting("bootstrapdelaymillis", "Bootstrap delay millis", 0,
+                                PathAPI::setBootstrapDelayMillis))
+                        .then(booleanSetting("dumpfailedplans", "Dump failed plans",
+                                PathAPI::isDumpFailedPlans, PathAPI::setDumpFailedPlans))
+                        .then(booleanSetting("dumpallplans", "Dump all plans",
+                                PathAPI::isDumpAllPlans, PathAPI::setDumpAllPlans))
+                        .then(intSetting("maxframes", "Max frames", 1, PathAPI::setMaxFrames))
+                        .then(literal("mode")
+                                .executes(context -> {
+                                    printConfig();
+                                    return 1;
+                                })
+                                .then(argument("mode", StringArgumentType.word())
+                                        .executes(context -> setRotationMode(
+                                                StringArgumentType.getString(context, "mode")))))
+                        .then(doubleSetting("turnspeed", "Turn speed", 0.0, PathAPI::setTurnSpeed))
+                        .then(doubleSetting("turnacceleration", "Turn acceleration", 0.0,
+                                PathAPI::setTurnAcceleration))
+                        .then(doubleSetting("turnnoise", "Turn noise", 0.0, PathAPI::setTurnNoise))
 
                         .then(argument("turnSpeed", DoubleArgumentType.doubleArg(0.0))
                                 .then(argument("turnAcceleration", DoubleArgumentType.doubleArg(0.0))
@@ -293,32 +367,99 @@ public final class PathCommand {
                 "[Path] turn: speed=%.1f°/tick accel=%.1f°/tick² noise=%.1f° mode=%s",
                 profile.getTurnSpeed(), profile.getTurnAcceleration(), profile.getTurnNoise(),
                 profile.getRotationMode().getDisplayName()));
-        Logger.sendMessage("[Path] sprint=" + (PathAPI.isSprintAllowed() ? "on" : "off")
-                + ", saveFood=" + (PathAPI.isSaveFoodSaving() ? "on" : "off"));
-        Logger.sendMessage("[Path] threads=" + PathAPI.getPlannerThreads()
+        Logger.sendMessage("[Path] movement: sprint=" + onOff(PathAPI.isSprintAllowed())
+                + ", saveFood=" + onOff(PathAPI.isSaveFoodSaving())
+                + ", climbing=" + onOff(PathAPI.isAllowClimbing())
+                + ", swimming=" + onOff(PathAPI.isAllowSwimming())
+                + ", diving=" + onOff(PathAPI.isAllowDiving())
+                + ", diveSeconds=" + PathAPI.getDiveSeconds()
+                + ", unlimitedAir=" + onOff(PathAPI.isUnlimitedAir())
+                + ", maxJumpSpan=" + PathAPI.getMaxJumpSpan()
+                + ", neoJumps=" + onOff(PathAPI.isAllowNeoJumps())
+                + ", slimeBounces=" + onOff(PathAPI.isAllowSlimeBounces())
+                + ", maxBounceDrop=" + PathAPI.getMaxBounceDrop());
+        Logger.sendMessage("[Path] doors: open=" + onOff(PathAPI.isOpenDoors())
+                + ", close=" + onOff(PathAPI.isCloseDoors())
+                + " | hazards: fire=" + onOff(PathAPI.isAvoidFire())
+                + ", cacti=" + onOff(PathAPI.isAvoidCacti())
+                + ", magma=" + onOff(PathAPI.isSneakOnMagma())
+                + ", lavaEdges=" + onOff(PathAPI.isAvoidLavaEdges())
+                + ", mobs=" + onOff(PathAPI.isAvoidMobs())
+                + ", ignoreFallDamage=" + onOff(PathAPI.isIgnoreFallDamage())
+                + ", fallDamageLimit=" + PathAPI.getFallDamageLimit());
+        Logger.sendMessage("[Path] arrival: goalRadius=" + PathAPI.getGoalRadius()
+                + ", touch=" + onOff(PathAPI.isTouchArrival())
+                + ", touchRestRadius=" + PathAPI.getTouchRestRadius()
+                + ", waypoint=" + PathAPI.getWaypointArrival().getDisplayName());
+        Logger.sendMessage("[Path] horizon: frontierTicksPerBlock=" + PathAPI.getFrontierTicksPerBlock()
+                + ", runwayFrames=" + PathAPI.getHorizonRunwayFrames()
+                + ", commitFrames=" + PathAPI.getHorizonCommitFrames()
+                + ", coarseBudget=" + PathAPI.getCoarseExpansionBudget()
+                + ", windowBudget=" + PathAPI.getWindowExpansionBudget()
+                + ", bootstrapDelayMillis=" + PathAPI.getBootstrapDelayMillis());
+        Logger.sendMessage("[Path] planner: threads=" + PathAPI.getPlannerThreads()
                 + ", improverThreads=" + PathAPI.getImproverThreads()
-                + ", cache=" + (PathAPI.isBaritoneCacheAllowed() ? "on" : "off")
+                + ", cache=" + onOff(PathAPI.isBaritoneCacheAllowed())
                 + ", distance=" + PathAPI.getSearchDistance()
-                + ", improver=" + (PathAPI.isLiveImprover() ? "on" : "off"));
+                + ", improver=" + onOff(PathAPI.isLiveImprover())
+                + ", dumpFailed=" + onOff(PathAPI.isDumpFailedPlans())
+                + ", dumpAll=" + onOff(PathAPI.isDumpAllPlans())
+                + ", maxFrames=" + PathAPI.getMaxFrames());
+    }
+
+    private static String onOff(boolean value) {
+        return value ? "on" : "off";
     }
 
     private static int resetConfig() {
+        DefaultPathingConfig defaults = DefaultPathingConfig.INSTANCE;
         PathAPI.setRotationProfile(RotationConfig.Human.INSTANCE);
-        PathAPI.setSprintAllowed(true);
-        PathAPI.setSaveFood(true);
-        PathAPI.setPlannerThreads(DefaultPathingConfig.INSTANCE.getPlannerThreads());
-        PathAPI.setImproverThreads(DefaultPathingConfig.INSTANCE.getImproverThreads());
-        PathAPI.setBaritoneCacheAllowed(DefaultPathingConfig.INSTANCE.getUseBaritoneCache());
-        PathAPI.setSearchDistance(DefaultPathingConfig.INSTANCE.getSearchDistance());
-        PathAPI.setLiveImprover(DefaultPathingConfig.INSTANCE.getLiveImprover());
-        Logger.sendMessage("[Path] Config reset to defaults; applies to the next path.");
+        PathAPI.setSprintAllowed(defaults.getAllowSprint());
+        PathAPI.setSaveFood(defaults.getSaveFood());
+        PathAPI.setAllowClimbing(defaults.getAllowClimbing());
+        PathAPI.setAllowSwimming(defaults.getAllowSwimming());
+        PathAPI.setAllowDiving(defaults.getAllowDiving());
+        PathAPI.setDiveSeconds(defaults.getDiveSeconds());
+        PathAPI.setUnlimitedAir(defaults.getUnlimitedAir());
+        PathAPI.setMaxJumpSpan(defaults.getMaxJumpSpan());
+        PathAPI.setAllowNeoJumps(defaults.getAllowNeoJumps());
+        PathAPI.setAllowSlimeBounces(defaults.getAllowSlimeBounces());
+        PathAPI.setMaxBounceDrop(defaults.getMaxBounceDrop());
+        PathAPI.setOpenDoors(defaults.getOpenDoors());
+        PathAPI.setCloseDoors(defaults.getCloseDoors());
+        PathAPI.setAvoidFire(defaults.getAvoidFire());
+        PathAPI.setAvoidCacti(defaults.getAvoidCacti());
+        PathAPI.setSneakOnMagma(defaults.getSneakOnMagma());
+        PathAPI.setAvoidLavaEdges(defaults.getAvoidLavaEdges());
+        PathAPI.setAvoidMobs(defaults.getAvoidMobs());
+        PathAPI.setIgnoreFallDamage(defaults.getIgnoreFallDamage());
+        PathAPI.setFallDamageLimit(defaults.getFallDamageLimit());
+        PathAPI.setGoalRadius(defaults.getGoalRadius());
+        PathAPI.setTouchArrival(defaults.getTouchArrival());
+        PathAPI.setTouchRestRadius(defaults.getTouchRestRadius());
+        PathAPI.setWaypointArrival(defaults.getWaypointArrival());
+        PathAPI.setFrontierTicksPerBlock(defaults.getFrontierTicksPerBlock());
+        PathAPI.setHorizonRunwayFrames(defaults.getHorizonRunwayFrames());
+        PathAPI.setHorizonCommitFrames(defaults.getHorizonCommitFrames());
+        PathAPI.setCoarseExpansionBudget(defaults.getCoarseExpansionBudget());
+        PathAPI.setWindowExpansionBudget(defaults.getWindowExpansionBudget());
+        PathAPI.setBootstrapDelayMillis(defaults.getBootstrapDelayMillis());
+        PathAPI.setPlannerThreads(defaults.getPlannerThreads());
+        PathAPI.setImproverThreads(defaults.getImproverThreads());
+        PathAPI.setBaritoneCacheAllowed(defaults.getUseBaritoneCache());
+        PathAPI.setSearchDistance(defaults.getSearchDistance());
+        PathAPI.setDumpFailedPlans(defaults.getDumpFailedPlans());
+        PathAPI.setDumpAllPlans(defaults.getDumpAllPlans());
+        PathAPI.setLiveImprover(defaults.getLiveImprover());
+        PathAPI.setMaxFrames(defaults.getMaxFrames());
+        Logger.sendMessage("[Path] Config reset to defaults; applies immediately.");
         return 1;
     }
 
     private static int setSprint(boolean allowed) {
         PathAPI.setSprintAllowed(allowed);
         printConfig();
-        Logger.sendMessage("[Path] Sprint " + (allowed ? "enabled" : "disabled") + "; applies to the next path.");
+        Logger.sendMessage("[Path] Sprint " + (allowed ? "enabled" : "disabled") + "; applies immediately.");
         return 1;
     }
 
@@ -331,7 +472,7 @@ public final class PathCommand {
         PathAPI.setSaveFood(save);
         printConfig();
         Logger.sendMessage("[Path] Save food " + (save ? "enabled (no sprinting, jump penalty)" : "disabled")
-                + "; applies to the next path.");
+                + "; applies immediately.");
         return 1;
     }
 
@@ -343,14 +484,14 @@ public final class PathCommand {
     private static int setPlannerThreads(int threads) {
         PathAPI.setPlannerThreads(threads);
         printConfig();
-        Logger.sendMessage("[Path] Planner threads " + threads + "; applies to the next path.");
+        Logger.sendMessage("[Path] Planner threads " + threads + "; applies immediately.");
         return 1;
     }
 
     private static int setImproverThreads(int threads) {
         PathAPI.setImproverThreads(threads);
         printConfig();
-        Logger.sendMessage("[Path] Improver threads " + threads + "; applies to the next path.");
+        Logger.sendMessage("[Path] Improver threads " + threads + "; applies immediately.");
         return 1;
     }
 
@@ -358,7 +499,7 @@ public final class PathCommand {
         PathAPI.setBaritoneCacheAllowed(allowed);
         printConfig();
         Logger.sendMessage("[Path] Baritone cache " + (allowed ? "enabled" : "disabled")
-                + "; applies to the next path.");
+                + "; applies immediately.");
         return 1;
     }
 
@@ -370,7 +511,7 @@ public final class PathCommand {
     private static int setSearchDistance(int chunks) {
         PathAPI.setSearchDistance(chunks);
         printConfig();
-        Logger.sendMessage("[Path] Search distance " + chunks + " chunks; applies to the next path.");
+        Logger.sendMessage("[Path] Search distance " + chunks + " chunks; applies immediately.");
         return 1;
     }
 
@@ -378,7 +519,7 @@ public final class PathCommand {
         PathAPI.setLiveImprover(enabled);
         printConfig();
         Logger.sendMessage("[Path] Live improver " + (enabled ? "enabled" : "disabled")
-                + "; applies to the next path.");
+                + "; applies immediately.");
         return 1;
     }
 
@@ -398,6 +539,71 @@ public final class PathCommand {
         };
     }
 
+    private static ArgumentBuilder<FabricClientCommandSource, ?> booleanSetting(
+            String name, String label, BooleanSupplier getter, Consumer<Boolean> setter) {
+        return literal(name)
+                .executes(context -> applyBoolean(label, !getter.getAsBoolean(), setter))
+                .then(argument("state", StringArgumentType.word())
+                        .executes(context -> {
+                            Boolean state = parseState(StringArgumentType.getString(context, "state"));
+                            return state == null ? 0 : applyBoolean(label, state, setter);
+                        }));
+    }
+
+    private static int applyBoolean(String label, boolean value, Consumer<Boolean> setter) {
+        return reportSetting(label, value ? "enabled" : "disabled", () -> setter.accept(value));
+    }
+
+    private static ArgumentBuilder<FabricClientCommandSource, ?> intSetting(
+            String name, String label, int min, IntConsumer setter) {
+        return literal(name)
+                .then(argument("value", IntegerArgumentType.integer(min))
+                        .executes(context -> {
+                            int value = IntegerArgumentType.getInteger(context, "value");
+                            return reportSetting(label, String.valueOf(value), () -> setter.accept(value));
+                        }));
+    }
+
+    private static ArgumentBuilder<FabricClientCommandSource, ?> doubleSetting(
+            String name, String label, double min, DoubleConsumer setter) {
+        return literal(name)
+                .then(argument("value", DoubleArgumentType.doubleArg(min))
+                        .executes(context -> {
+                            double value = DoubleArgumentType.getDouble(context, "value");
+                            return reportSetting(label, String.valueOf(value), () -> setter.accept(value));
+                        }));
+    }
+
+    private static ArgumentBuilder<FabricClientCommandSource, ?> waypointArrivalSetting(String name) {
+        return literal(name)
+                .executes(context -> {
+                    printConfig();
+                    return 1;
+                })
+                .then(argument("mode", StringArgumentType.word())
+                        .executes(context -> {
+                            String mode = StringArgumentType.getString(context, "mode");
+                            return reportSetting("Waypoint arrival", mode, () -> PathAPI.setWaypointArrival(mode));
+                        }));
+    }
+
+    private static int setRotationMode(String token) {
+        return reportSetting("Rotation mode", token, () -> PathAPI.setRotationMode(token));
+    }
+
+    private static int reportSetting(String label, String value, Runnable action) {
+        try {
+            action.run();
+        } catch (IllegalArgumentException e) {
+            Logger.sendError("[Path] " + e.getMessage());
+            return 0;
+        }
+        printConfig();
+        Logger.sendMessage("[Path] " + label + " = " + value + "; applies immediately.");
+        return 1;
+    }
+
+
     private static int applyRotationProfile(CommandContext<FabricClientCommandSource> context, String mode) {
         try {
             PathAPI.setRotationProfile(
@@ -410,14 +616,14 @@ public final class PathCommand {
             return 0;
         }
         printConfig();
-        Logger.sendMessage("[Path] Applies to the next path; /path config reset restores the smooth default.");
+        Logger.sendMessage("[Path] Applies immediately; /path config reset restores the smooth default.");
         return 1;
     }
 
     private static int applyRotationProfile(RotationConfig profile) {
         PathAPI.setRotationProfile(profile);
         printConfig();
-        Logger.sendMessage("[Path] Applies to the next path.");
+        Logger.sendMessage("[Path] Applies immediately.");
         return 1;
     }
 

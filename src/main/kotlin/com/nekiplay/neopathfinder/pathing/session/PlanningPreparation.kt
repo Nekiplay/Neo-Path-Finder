@@ -57,6 +57,8 @@ internal data class PlanningPreparation(
 	val startedMillis: Long,
 	val alternatives: List<Stance> = emptyList(),
 	val routeOnly: Boolean = false,
+	val configSignature: Long = 0L,
+	val rotationSignature: Long = 0L,
 )
 
 internal fun resolveGoalStance(player: LocalPlayer, goal: Stance): Stance {
@@ -221,6 +223,8 @@ internal fun preparePlanning(
 			useBaritoneCache = config.useBaritoneCache,
 			searchDistance = config.searchDistance,
 			startedMillis = started,
+			configSignature = config.configSignature(),
+			rotationSignature = request.rotationConfig.plannerRotationSignature(),
 		)
 	)
 }

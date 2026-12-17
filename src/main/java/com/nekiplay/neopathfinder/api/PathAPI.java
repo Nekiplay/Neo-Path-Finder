@@ -196,8 +196,8 @@ public final class PathAPI {
     /* ------------------------------------------------------------------ */
 
     /**
-     * Allows or forbids sprinting. Takes effect on the next {@link #start()} /
-     * {@link #goTo(BlockPos)}; a running session keeps its submitted config.
+     * Allows or forbids sprinting. Applies immediately: an active session
+     * notices the change and replans when needed.
      */
     public static void setSprintAllowed(boolean allowed) {
         SETTINGS.allowSprint = allowed;
@@ -209,7 +209,7 @@ public final class PathAPI {
 
     /**
      * Food preservation: when enabled the planner never sprints and jump costs
-     * are increased. Takes effect on the next start.
+     * are increased. Applies immediately; an active session replans if needed.
      */
     public static void setSaveFood(boolean saveFood) {
         SETTINGS.saveFood = saveFood;
@@ -562,7 +562,7 @@ public final class PathAPI {
     /* Rotation settings                                                    */
     /* ------------------------------------------------------------------ */
 
-    /** "Sync" or "Lock"; applies on the next start. Silent cannot steer movement. */
+    /** "Sync" or "Lock"; applies immediately to the active rotation request. Silent cannot steer movement. */
     public static void setRotationMode(RotationMode mode) {
         if (mode == RotationMode.Silent) {
             throw new IllegalArgumentException("rotation mode must be Sync or Lock, got: Silent");
@@ -621,7 +621,7 @@ public final class PathAPI {
         return ROTATION_SETTINGS.turnNoise;
     }
 
-    /** Replaces the rotation profile used by the next path. Angles are degrees per tick. */
+    /** Replaces the rotation profile; turn limits apply immediately and trigger a replan when they change. Angles are degrees per tick. */
     public static void setRotationProfile(double turnSpeed, double turnAcceleration, double turnNoise, String mode) {
         setRotationProfile(new SmoothRotationConfig(
                 turnSpeed, turnAcceleration, turnNoise, parseRotationMode(mode)));
@@ -761,56 +761,50 @@ public final class PathAPI {
     }
 
     /**
-     * Immutable snapshot of the settings at the moment a route is started. A
-     * running session keeps the values it was submitted with, matching the
-     * existing sprint contract.
+     * Live view of the settings. A running session sees changes made through
+     * the API or commands immediately; the session notices a changed
+     * configuration and replans when needed.
      */
     private static final class ApiPathingConfig implements PathingConfig {
 
-        private final Settings s;
-
-        private ApiPathingConfig() {
-            this.s = new Settings(SETTINGS);
-        }
-
-        @Override public boolean getAllowSprint() { return s.allowSprint; }
-        @Override public boolean getSaveFood() { return s.saveFood; }
-        @Override public boolean getAllowClimbing() { return s.allowClimbing; }
-        @Override public boolean getAllowSwimming() { return s.allowSwimming; }
-        @Override public boolean getAllowDiving() { return s.allowDiving; }
-        @Override public double getDiveSeconds() { return s.diveSeconds; }
-        @Override public boolean getUnlimitedAir() { return s.unlimitedAir; }
-        @Override public int getMaxJumpSpan() { return s.maxJumpSpan; }
-        @Override public boolean getAllowNeoJumps() { return s.allowNeoJumps; }
-        @Override public boolean getAllowSlimeBounces() { return s.allowSlimeBounces; }
-        @Override public int getMaxBounceDrop() { return s.maxBounceDrop; }
-        @Override public boolean getOpenDoors() { return s.openDoors; }
-        @Override public boolean getCloseDoors() { return s.closeDoors; }
-        @Override public boolean getAvoidFire() { return s.avoidFire; }
-        @Override public boolean getAvoidCacti() { return s.avoidCacti; }
-        @Override public boolean getSneakOnMagma() { return s.sneakOnMagma; }
-        @Override public boolean getAvoidLavaEdges() { return s.avoidLavaEdges; }
-        @Override public boolean getAvoidMobs() { return s.avoidMobs; }
-        @Override public boolean getIgnoreFallDamage() { return s.ignoreFallDamage; }
-        @Override public double getFallDamageLimit() { return s.fallDamageLimit; }
-        @Override public double getGoalRadius() { return s.goalRadius; }
-        @Override public boolean getTouchArrival() { return s.touchArrival; }
-        @Override public double getTouchRestRadius() { return s.touchRestRadius; }
-        @Override public ArrivalMode getWaypointArrival() { return s.waypointArrival; }
-        @Override public double getFrontierTicksPerBlock() { return s.frontierTicksPerBlock; }
-        @Override public int getHorizonRunwayFrames() { return s.horizonRunwayFrames; }
-        @Override public int getHorizonCommitFrames() { return s.horizonCommitFrames; }
-        @Override public int getCoarseExpansionBudget() { return s.coarseExpansionBudget; }
-        @Override public int getWindowExpansionBudget() { return s.windowExpansionBudget; }
-        @Override public int getBootstrapDelayMillis() { return s.bootstrapDelayMillis; }
-        @Override public int getPlannerThreads() { return s.plannerThreads; }
-        @Override public int getImproverThreads() { return s.improverThreads; }
-        @Override public boolean getUseBaritoneCache() { return s.useBaritoneCache; }
-        @Override public int getSearchDistance() { return s.searchDistance; }
-        @Override public boolean getDumpFailedPlans() { return s.dumpFailedPlans; }
-        @Override public boolean getDumpAllPlans() { return s.dumpAllPlans; }
-        @Override public boolean getLiveImprover() { return s.liveImprover; }
-        @Override public int getMaxFrames() { return s.maxFrames; }
+        @Override public boolean getAllowSprint() { return SETTINGS.allowSprint; }
+        @Override public boolean getSaveFood() { return SETTINGS.saveFood; }
+        @Override public boolean getAllowClimbing() { return SETTINGS.allowClimbing; }
+        @Override public boolean getAllowSwimming() { return SETTINGS.allowSwimming; }
+        @Override public boolean getAllowDiving() { return SETTINGS.allowDiving; }
+        @Override public double getDiveSeconds() { return SETTINGS.diveSeconds; }
+        @Override public boolean getUnlimitedAir() { return SETTINGS.unlimitedAir; }
+        @Override public int getMaxJumpSpan() { return SETTINGS.maxJumpSpan; }
+        @Override public boolean getAllowNeoJumps() { return SETTINGS.allowNeoJumps; }
+        @Override public boolean getAllowSlimeBounces() { return SETTINGS.allowSlimeBounces; }
+        @Override public int getMaxBounceDrop() { return SETTINGS.maxBounceDrop; }
+        @Override public boolean getOpenDoors() { return SETTINGS.openDoors; }
+        @Override public boolean getCloseDoors() { return SETTINGS.closeDoors; }
+        @Override public boolean getAvoidFire() { return SETTINGS.avoidFire; }
+        @Override public boolean getAvoidCacti() { return SETTINGS.avoidCacti; }
+        @Override public boolean getSneakOnMagma() { return SETTINGS.sneakOnMagma; }
+        @Override public boolean getAvoidLavaEdges() { return SETTINGS.avoidLavaEdges; }
+        @Override public boolean getAvoidMobs() { return SETTINGS.avoidMobs; }
+        @Override public boolean getIgnoreFallDamage() { return SETTINGS.ignoreFallDamage; }
+        @Override public double getFallDamageLimit() { return SETTINGS.fallDamageLimit; }
+        @Override public double getGoalRadius() { return SETTINGS.goalRadius; }
+        @Override public boolean getTouchArrival() { return SETTINGS.touchArrival; }
+        @Override public double getTouchRestRadius() { return SETTINGS.touchRestRadius; }
+        @Override public ArrivalMode getWaypointArrival() { return SETTINGS.waypointArrival; }
+        @Override public double getFrontierTicksPerBlock() { return SETTINGS.frontierTicksPerBlock; }
+        @Override public int getHorizonRunwayFrames() { return SETTINGS.horizonRunwayFrames; }
+        @Override public int getHorizonCommitFrames() { return SETTINGS.horizonCommitFrames; }
+        @Override public int getCoarseExpansionBudget() { return SETTINGS.coarseExpansionBudget; }
+        @Override public int getWindowExpansionBudget() { return SETTINGS.windowExpansionBudget; }
+        @Override public int getBootstrapDelayMillis() { return SETTINGS.bootstrapDelayMillis; }
+        @Override public int getPlannerThreads() { return SETTINGS.plannerThreads; }
+        @Override public int getImproverThreads() { return SETTINGS.improverThreads; }
+        @Override public boolean getUseBaritoneCache() { return SETTINGS.useBaritoneCache; }
+        @Override public int getSearchDistance() { return SETTINGS.searchDistance; }
+        @Override public boolean getDumpFailedPlans() { return SETTINGS.dumpFailedPlans; }
+        @Override public boolean getDumpAllPlans() { return SETTINGS.dumpAllPlans; }
+        @Override public boolean getLiveImprover() { return SETTINGS.liveImprover; }
+        @Override public int getMaxFrames() { return SETTINGS.maxFrames; }
 
         @Override
         public HazardRules getHazards() {
@@ -818,19 +812,13 @@ public final class PathAPI {
         }
     }
 
-    /** Rotation settings snapshot for one started route. */
+    /** Live view of the rotation settings; mode and turn limits apply immediately. */
     private static final class ApiRotationConfig implements RotationConfig {
 
-        private final RotationSettings s;
-
-        private ApiRotationConfig() {
-            this.s = new RotationSettings(ROTATION_SETTINGS);
-        }
-
-        @Override public RotationMode getRotationMode() { return s.rotationMode; }
-        @Override public double getTurnSpeed() { return s.turnSpeed; }
-        @Override public double getTurnAcceleration() { return s.turnAcceleration; }
-        @Override public double getTurnNoise() { return s.turnNoise; }
+        @Override public RotationMode getRotationMode() { return ROTATION_SETTINGS.rotationMode; }
+        @Override public double getTurnSpeed() { return ROTATION_SETTINGS.turnSpeed; }
+        @Override public double getTurnAcceleration() { return ROTATION_SETTINGS.turnAcceleration; }
+        @Override public double getTurnNoise() { return ROTATION_SETTINGS.turnNoise; }
     }
 
     /** Mutable defaults copied into {@link ApiPathingConfig}. */

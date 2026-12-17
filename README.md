@@ -50,11 +50,46 @@ The old macro, HUD, config UI, and graph editor features are not part of this bu
 /path config reset                 restore the defaults
 /path config sprint [on|off]       allow or forbid sprinting (bare: toggle)
 /path config food [on|off]         save food: no sprinting and a jump penalty (bare: toggle)
+/path config allowclimbing [on|off] allow or forbid climbing
+/path config allowswimming [on|off] allow or forbid swimming
+/path config allowdiving [on|off]  allow or forbid diving
+/path config diveseconds <seconds> maximum diving time
+/path config unlimitedair [on|off] ignore air when diving
+/path config maxjumpspan <blocks>  maximum jump span, at least 2
+/path config allowneojumps [on|off] allow neoforge-style jumps
+/path config allowslimebounces [on|off] allow slime block bounces
+/path config maxbouncedrop <blocks> maximum safe bounce drop, at least 3
+/path config opendoors [on|off]    open doors along the route
+/path config closedoors [on|off]   close doors behind the route
+/path config avoidfire [on|off]    avoid fire
+/path config avoidcacti [on|off]   avoid cacti
+/path config sneakonmagma [on|off] sneak on magma blocks
+/path config avoidlavaedges [on|off] avoid lava edges
+/path config avoidmobs [on|off]    avoid mobs
+/path config ignorefalldamage [on|off] ignore fall damage
+/path config falldamagelimit <amount> allowed fall damage
+/path config goalradius <radius>   goal arrival radius
+/path config toucharrival [on|off] accept touching the goal
+/path config touchrestradius <radius> resting radius after touch arrival
+/path config waypointarrival <STAND_STILL|WALK_THROUGH> (alias: arrival)
+/path config frontierticksperblock <ticks> frontier cost per block
+/path config horizonrunwayframes <frames> horizon runway length
+/path config horizoncommitframes <frames> horizon commit window
+/path config coarseexpansionbudget <nodes> coarse search budget
+/path config windowexpansionbudget <nodes> window expansion budget
+/path config bootstrapdelaymillis <millis> delay before planning starts
 /path config threads <n>           rollout threads for path search, 1..64
 /path config improverthreads <n>   rollout threads for the plan improver, 1..64
 /path config cache [on|off]        reuse Baritone's .bcr chunk cache (bare: toggle)
 /path config distance <chunks>     terrain lookup radius in chunks, 1..64
 /path config improver [on|off]     keep refining a plan while it executes (bare: toggle)
+/path config dumpfailedplans [on|off] dump failed plans to disk
+/path config dumpallplans [on|off] dump all plans to disk
+/path config maxframes <frames>    maximum trajectory frames
+/path config mode <Sync|Lock>      live rotation mode
+/path config turnspeed <deg/tick>  maximum turn speed
+/path config turnacceleration <deg/tick²> maximum turn acceleration
+/path config turnnoise <degrees>   per-tick turn noise
 /path config <turnSpeed> <turnAcceleration> <turnNoise> [Sync|Lock]
 /path preset smooth|human|fast|steady|instant
 ```
@@ -133,7 +168,7 @@ PathAPI.setSprintAllowed(false);
 PathAPI.setSaveFood(false);
 PathAPI.setOpenDoors(true);
 PathAPI.setCloseDoors(true);
-PathAPI.setRotationMode("Lock"); // Sync | Lock, applies on next start
+PathAPI.setRotationMode("Lock"); // Sync | Lock, applies live to the active path
 PathAPI.setRotationProfile(40.0, 80.0, 2.5, "Sync"); // deg/tick, deg/tick², noise, mode
 PathAPI.setTurnSpeed(40.0);
 PathAPI.setTurnAcceleration(80.0);
@@ -144,7 +179,8 @@ PathAPI.onFail(() -> { });    // fired once when a search or segment fails
 PathAPI.stop("reason");
 ```
 
-Settings are snapshotted when a route starts; changing them affects the next route.
+Settings apply live: changing them while a path is being planned or followed updates the
+active session (rotation mode and turn limits immediately, other settings by replanning).
 Invalid settings throw `IllegalArgumentException` at the boundary. Methods are safe to
 call off the client thread; they re-dispatch onto it. A deliberate `stop()` does not fire
 either completion callback.

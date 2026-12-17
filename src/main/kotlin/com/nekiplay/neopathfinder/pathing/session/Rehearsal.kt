@@ -43,4 +43,14 @@ internal class Rehearsal(val waypoints: List<Stance>) {
 		history = history + point
 		return true
 	}
+
+	fun invalidate() {
+		history = emptyList()
+		best = null
+		progress = "planning the spine"
+		finished = false
+		temperature = null
+		performing = false
+		restarts = 0
+	}
 }
