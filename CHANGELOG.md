@@ -24,6 +24,7 @@ which are not part of this pathfinder-only build. They have been removed.
   being planned or followed. Rotation mode (Sync/Lock) updates the active rotation request
   on the next tick, and other configuration changes replan the active session instead of
   waiting for the next route.
+- Verify short dives through to dry ground with or without sprinting. (#3)
 - Ignore collision margins below the world floor while checking query bounds. (#7)
 - Require matching movement state and goals before replaying a cached trajectory.
 - Reuse freed chunk space and prune old regions during play.
