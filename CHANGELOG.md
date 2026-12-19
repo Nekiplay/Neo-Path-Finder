@@ -24,6 +24,7 @@ which are not part of this pathfinder-only build. They have been removed.
   being planned or followed. Rotation mode (Sync/Lock) updates the active rotation request
   on the next tick, and other configuration changes replan the active session instead of
   waiting for the next route.
+- Ignore collision margins below the world floor while checking query bounds. (#7)
 - Require matching movement state and goals before replaying a cached trajectory.
 - Reuse freed chunk space and prune old regions during play.
 - Close terrain files and release shared caches on disconnect.
