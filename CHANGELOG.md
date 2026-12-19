@@ -5,6 +5,9 @@ which are not part of this pathfinder-only build. They have been removed.
 
 ## Unreleased
 
+### Performance
+- Keep up to 256 recent chunks in memory per terrain cache.
+
 ### Fixes
 - Settings changed through the API, commands, or Lua now apply to a path that is already
   being planned or followed. Rotation mode (Sync/Lock) updates the active rotation request
