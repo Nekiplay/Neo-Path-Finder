@@ -5,11 +5,33 @@ which are not part of this pathfinder-only build. They have been removed.
 
 ## Unreleased
 
+### Performance
+- Revalidate saved routes across jumps, dives and chunk boundaries before graph setup. (#13)
+- Reuse the planned swim exit after an opening walk and certify from the new position. (#13)
+- Search backward from elevated goals through jumps and water before graph setup. (#13)
+- Benchmark certified movement on cached terrain before and after a speed change. (#13)
+- Start long cached routes with a bounded forward search while D* Lite repairs the full graph. (#13)
+- Keep compatible route graphs across speed changes and resimulate movement. (#13)
+- Size rollout batches by movement demand and drop unclaimed work on cancellation. (#11)
+- Store up to 64 connected routes per terrain scope and invalidate nearby crossings after edits. (#10)
+- Guide long routes through chunk boundaries with a bounded weighted search. (#9)
+- Allocate edit buffers on demand and shrink initial frame storage. (#8)
+- Skip empty collision sets and horizontal clipping after a flat landing. (#7)
+- Skip blocked jump presses and retain delayed launches and water movement. (#6)
+- Reuse identical inputs up to the first divergence or interaction. (#5)
+- Provide first guidance across flat ground while D* Lite computes alternatives. (#4)
+- Allow six-tick grounded starts and refill movement as the runway shrinks. (#3)
+- Log first input, displacement, batch and certification times, frame reuse and JVM collection time. (#2)
+- Retry early movement candidates when the search passes the publication cap. (#1)
+- Keep up to 256 recent chunks in memory per terrain cache.
+
 ### Fixes
 - Settings changed through the API, commands, or Lua now apply to a path that is already
   being planned or followed. Rotation mode (Sync/Lock) updates the active rotation request
   on the next tick, and other configuration changes replan the active session instead of
   waiting for the next route.
+- Verify short dives through to dry ground with or without sprinting. (#3)
+- Ignore collision margins below the world floor while checking query bounds. (#7)
 - Require matching movement state and goals before replaying a cached trajectory.
 - Reuse freed chunk space and prune old regions during play.
 - Close terrain files and release shared caches on disconnect.
@@ -72,6 +94,7 @@ which are not part of this pathfinder-only build. They have been removed.
   state match.
 
 ### Changes
+- Save loaded chunks and block changes even when pathfinding is idle.
 - `MixinDeltaTimer` now only caps catch-up ticks while a pathing session is active.
 - Removed dead legacy rotation, keybind, strafe, render, tick-watch, and egress classes
   and their mixins (`RotationHandler`, `MotionUpdateEvent`, `AngleUtil`, `KeyBindUtil`,

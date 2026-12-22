@@ -1,5 +1,9 @@
 package com.nekiplay.neopathfinder.pathing.physics
 
+import com.nekiplay.neopathfinder.pathing.actions.InputTape
+import com.nekiplay.neopathfinder.pathing.rollout.FramePrefixes
+import com.nekiplay.neopathfinder.pathing.rollout.TrajectoryRolloutEngine
+import com.nekiplay.neopathfinder.pathing.actions.families.jump.feasibleDelays
 import com.lambda.interaction.managers.rotating.Rotation
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
@@ -22,6 +26,56 @@ class MovementSimulatorTest {
 			if (box.minY <= 0) BlockPos(0, -1, 0) else null
 		override fun adjustMovementForCollisions(movement: Vec3, boundingBox: AABB, onGround: Boolean, stepHeight: Double) =
 			Vec3(movement.x, maxOf(movement.y, -boundingBox.minY), movement.z)
+	}
+
+	@Test
+	fun profileShortRollouts() {
+		if (System.getenv("NEOPATH_PROFILE_RUNS") == null) return
+		val bean = java.lang.management.ManagementFactory.getThreadMXBean() as? com.sun.management.ThreadMXBean ?: return
+		if (!bean.isThreadAllocatedMemoryEnabled) return
+		val input = InputTape(List(40) { MovementSimulationInput(forward = 1.0) })
+		val prefix = FramePrefixes(1)
+		prefix.record(TrajectoryRolloutEngine.rollout(start, profile, Floor, input, 8).frames)
+		fun run() = TrajectoryRolloutEngine.rollout(start, profile, Floor, input, 40, prefix) { it.index == 5 }
+		repeat(5000) { run() }
+		val gc = java.lang.management.ManagementFactory.getGarbageCollectorMXBeans()
+		val before = gc.sumOf { it.collectionTime }
+		val bytes = bean.currentThreadAllocatedBytes
+		var frames = 0
+		repeat(50000) { frames += run().frames.size }
+		val allocated = bean.currentThreadAllocatedBytes - bytes
+		println("shortRolloutBytesPerFrame=${allocated.toDouble() / frames} gcMs=${gc.sumOf { it.collectionTime } - before}")
+		assertEquals(300000, frames)
+	}
+
+	@Test
+	fun indexedFramesStopAtTheFirstDifferentInput() {
+		val forward = MovementSimulationInput(forward = 1.0)
+		val index = FramePrefixes(1)
+		fun run(inputs: List<MovementSimulationInput>, useIndex: Boolean) =
+			TrajectoryRolloutEngine.rollout(start, profile, Floor, InputTape(inputs), inputs.size, if (useIndex) index else null)
+		val walk = List(8) { forward }
+		index.record(run(walk, false).frames)
+		val turn = walk.toMutableList().apply { set(3, jump) }
+		val partial = run(turn, true)
+		assertEquals(3, partial.reusedFrames)
+		assertEquals(run(turn, false).frames, partial.frames)
+		index.record(partial.frames)
+		assertEquals(8, run(turn, true).reusedFrames)
+		assertEquals(run(walk, false).frames, run(walk, true).frames)
+	}
+
+	@Test
+	fun onlyImpossibleImmediateGroundLaunchesAreRemoved() {
+		val waiting = start.copy(jumpingCooldown = 2, velocity = Vec3(0.0, -0.0784, 0.0))
+		assertEquals(listOf(1), feasibleDelays(waiting, listOf(0)))
+		assertEquals(listOf(3), feasibleDelays(waiting, listOf(0, 3)))
+		for (state in listOf(waiting.copy(touchingWater = true), waiting.copy(onGround = false), waiting.copy(jumpingCooldown = 1))) {
+			assertEquals(listOf(0), feasibleDelays(state, listOf(0)))
+		}
+		val simulator = MovementSimulator(profile, Floor, waiting)
+		simulator.tickMovement(MovementSimulationInput())
+		assertTrue(simulator.tickMovement(jump).position.y > 0.0)
 	}
 
 	@Test

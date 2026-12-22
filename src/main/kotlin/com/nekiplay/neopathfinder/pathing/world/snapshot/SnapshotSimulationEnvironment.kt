@@ -277,12 +277,17 @@ class SnapshotSimulationEnvironment internal constructor(
 	}
 
 	override fun isSpaceEmpty(box: AABB): Boolean {
-		val query = Shapes.create(box)
-		val shapes = ArrayList<VoxelShape>()
+		var query: VoxelShape? = null
+		var empty = true
+		// Still visit every dependency, including unavailable sections.
 		forEachCollisionShape(box) { pos, shape ->
-			shapes += shape.move(pos.x.toDouble(), pos.y.toDouble(), pos.z.toDouble())
+			if (empty) {
+				val target = query ?: Shapes.create(box).also { query = it }
+				val moved = shape.move(pos.x.toDouble(), pos.y.toDouble(), pos.z.toDouble())
+				empty = !Shapes.joinIsNotEmpty(moved, target, BooleanOp.AND)
+			}
 		}
-		return shapes.none { shape -> Shapes.joinIsNotEmpty(shape, query, BooleanOp.AND) }
+		return empty
 	}
 
 	fun trackingView(): TrackedSnapshotSimulationEnvironment = TrackedSnapshotSimulationEnvironment(this)
@@ -306,6 +311,8 @@ class SnapshotSimulationEnvironment internal constructor(
 		val maxZ = Mth.floor(query.maxZ + Vanilla.COLLISION_EPSILON)
 		val pos = BlockPos.MutableBlockPos()
 		for (y in minY - 1..maxY + 1) {
+			// A collision halo below the build floor cannot contribute a shape.
+			if (y < minY && y < bounds.minY) continue
 			val marginY = if (y < minY || y > maxY) 1 else 0
 			for (z in minZ - 1..maxZ + 1) {
 				val marginYZ = marginY + if (z < minZ || z > maxZ) 1 else 0

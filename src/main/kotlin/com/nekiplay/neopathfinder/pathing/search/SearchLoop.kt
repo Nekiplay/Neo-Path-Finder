@@ -46,7 +46,11 @@ internal class SearchLoop(
 	private val sharedCrew: RolloutCrew? = null,
 ) {
 	private val parallelism = parallelism.coerceAtLeast(1)
-	private val batchSize = if (this.parallelism > 1) this.parallelism * ROLLOUTS_PER_THREAD else 1
+	private fun needsMovement(): Boolean {
+		if (!live || !publisher.enabled) return false
+		val tip = publications.tip ?: return true
+		return searchConfig.needsRefill(tip.elapsed - (execution.cursorFrame() ?: 0))
+	}
 	private val live = world != null
 	private val unsupported = initialRoute.edges.mapTo(HashSet()) { it.movement }.filterTo(HashSet()) { !catalog.supports(it) }
 	private val route = RouteState(initialRoute, environment).also { state -> world?.startRevision?.let(state::advanceRevision) }
@@ -219,7 +223,12 @@ internal class SearchLoop(
 			}
 		}
 		val tip = publications.tip ?: return null
-		val urgent = tip.elapsed - executing <= searchConfig.horizonCommitFrames
+		val remaining = tip.elapsed - executing
+		if (!searchConfig.needsRefill(remaining)) {
+			budget.restartWindow()
+			return null
+		}
+		val urgent = remaining <= minOf(searchConfig.horizonCommitFrames, 8)
 		if (!urgent) budget.restartWindow()
 		val extended = publisher.commit(urgent = urgent, along = incumbent.best?.anchor)
 		if (!extended && urgent) {
@@ -235,8 +244,7 @@ internal class SearchLoop(
 			recovery.resetWaitWindow()
 			budget.restartWindow()
 		}
-		if (publications.tip == null) publisher.publishDeferredPlunge()
-		if (publications.tip == null && frontier.hasParked) publisher.commit(urgent = false)
+		publisher.tryFirstPrefix()
 		if (publications.tip == null) incumbent.best?.let { publisher.publishFirst(it, sealable = routeReachesFinalGoal()) }
 	}
 
@@ -283,6 +291,7 @@ internal class SearchLoop(
 	}
 
 	private fun selectBatch(): List<AnchorRollout.PreparedRollout>? {
+		val batchSize = rolloutBatchSize(parallelism, needsMovement())
 		val batch = ArrayList<AnchorRollout.PreparedRollout>(batchSize)
 		while (batch.size < batchSize) {
 			val entry = frontier.poll() ?: break
@@ -342,13 +351,21 @@ internal class SearchLoop(
 
 	private var finishing = false
 
+	private var batchNanos = 0L
+
 	private fun expand(batch: List<AnchorRollout.PreparedRollout>) {
+		val began = System.nanoTime()
 		if (batch.size > 1 && crew != null) {
 			val round = crew.start(rollouts, batch)
-			val next = selectBatch()
-			if (next == null) finishing = true else ahead = next
-			crew.finish(round)
+			if (!needsMovement() && !cancelled()) {
+				val next = selectBatch()
+				if (next == null) finishing = true else ahead = next
+			}
+			val discard = finishing || cancelled()
+			crew.finish(round, discardPending = discard)
+			if (discard) return
 		} else batch.forEach { rollouts.execute(it) }
+		batchNanos += System.nanoTime() - began
 		for (prepared in batch) {
 			if (!frontier.canReach(prepared.anchor)) continue
 			val outcome = rollouts.complete(prepared)
@@ -724,6 +741,10 @@ internal class SearchLoop(
 
 	private fun stats(): SearchStats = SearchStats(
 		exit = exit,
+		batchNanos = batchNanos,
+		certificationNanos = certifier.elapsedNanos,
+		rolloutFrames = rollouts.frames,
+		reusedFrames = rollouts.reused,
 		expansions = budget.count,
 		windowExpansions = budget.inWindow,
 		windowBudget = searchConfig.maxExpansions,
@@ -764,7 +785,7 @@ internal class SearchLoop(
 		const val VIEW_INTERVAL_MILLIS = 100L
 		const val ARRIVAL_RETURN_FRAMES = 2
 		const val SPINE_ATTEMPTS_PER_EDGE = 8
-		const val ROLLOUTS_PER_THREAD = 3
+
 		const val IDLE_PATIENCE_SLICES = 5
 		const val LINE_BEAM = 12
 		const val LINE_BEAM_OFF_SPINE = 4
@@ -772,3 +793,6 @@ internal class SearchLoop(
 		const val OBSTACLE_REACH = 8
 	}
 }
+
+internal fun rolloutBatchSize(parallelism: Int, needsMovement: Boolean): Int =
+	if (parallelism <= 1) 1 else if (needsMovement) parallelism else parallelism * 3

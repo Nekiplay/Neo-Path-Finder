@@ -30,7 +30,7 @@ object MoveLibraryPrewarm {
 				val sprint = options.copy(jumpPenaltyTicks = 0.0, allowNeoJumps = false)
 				CoarsePlanningState.prewarm(sprint)
 				CoarsePlanningState.prewarm(sprint.copy(fallLimits = FallLimits.IMMUNE))
-				warmPlanner(sprint)
+				warmPlanner(sprint, warmApproach = true)
 			}.onFailure { failure ->
 				System.err.println("[NeoPathfinder] Move library prewarm failed: " + failure)
 			}
@@ -39,7 +39,13 @@ object MoveLibraryPrewarm {
 		thread.start()
 	}
 
-	internal fun warmPlanner(options: SimpleMoveOptions): MotionPlanResult? {
+	internal fun warmPlanner(
+		options: SimpleMoveOptions,
+		config: SearchConfig = SearchConfig(maxExpansions = 512),
+		parallelism: Int = 1,
+		warmApproach: Boolean = false,
+		onPublish: ((MotionPlanResult.Success, Boolean) -> Unit)? = null,
+	): MotionPlanResult? {
 		val library = CoarsePlanningState.libraryFor(options)
 		// Exercise snapshot reads, graph repair, rollout and certification away from the live world.
 		val view = SnapshotSimulationEnvironment.synthetic(
@@ -49,13 +55,24 @@ object MoveLibraryPrewarm {
 			},
 		)
 		val planner = CoarsePlanner(view, library, Stance(0, 0, 0), Stance(0, 0, 32))
+		if (warmApproach) {
+			// Prime rising and off-axis launch sweeps away from the render thread.
+			val stairs = SnapshotSimulationEnvironment.synthetic(view.bounds, buildMap {
+				for (z in 0..40) for (x in -3..3) {
+					if (z % 8 !in 4..5) put(BlockPos(x, z / 8 - 1, z), SnapshotBlockPhysics.FULL_CUBE)
+				}
+			})
+			for (x in -2..2) {
+				approachRoute(stairs, library, Stance(x, 0, 0), Stance(0, 5, 40), 0) { false }
+			}
+		}
 		if (!planner.repair(maxExpansions = 4000).converged) return null
 		val route = planner.routePlan(snapshotRevision = 1L) ?: return null
 		val profile = PlayerPhysicsProfile(0.1, 0.3, 0.08, 0.42, 0.6, 0.0, false, 0.6, 1.8)
 		val initial = MovementSimulationState.synthetic(profile, Vec3(0.5, 0.0, 0.5), Rotation.ZERO)
 		return SearchLoop(
 			route, library.catalog, planner.valueField(), initial, profile, view,
-			MotionConstraints(), SearchConfig(maxExpansions = 512),
+			MotionConstraints(), config, onPublish, parallelism = parallelism,
 		).run()
 	}
 }

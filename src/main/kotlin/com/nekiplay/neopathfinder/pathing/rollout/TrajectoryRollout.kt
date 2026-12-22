@@ -38,6 +38,7 @@ data class TrajectoryRollout(
 	val frames: List<SimulatedTrajectoryFrame>,
 	val termination: TrajectoryRolloutTermination,
 	val edits: List<FrameEdit> = emptyList(),
+	val reusedFrames: Int = 0,
 ) {
 	fun editsBefore(frameCount: Int): List<CellEdit> = edits.filter { it.frame < frameCount }.map { it.cell }
 
@@ -55,41 +56,50 @@ object TrajectoryRolloutEngine {
 		siblings: List<List<SimulatedTrajectoryFrame>> = emptyList(),
 		observer: ((SimulatedTrajectoryFrame) -> Boolean)? = null,
 	): TrajectoryRollout {
+		val index = if (siblings.isEmpty()) null else FramePrefixes(0).also { siblings.forEach(it::record) }
+		return rollout(initialState, profile, environment, program, frameCount, index, observer)
+	}
+
+	internal fun rollout(
+		initialState: MovementSimulationState,
+		profile: PlayerPhysicsProfile,
+		environment: SimulationEnvironment,
+		program: ControlProgram,
+		frameCount: Int,
+		prefixes: FramePrefixes?,
+		observer: ((SimulatedTrajectoryFrame) -> Boolean)? = null,
+	): TrajectoryRollout {
 		require(frameCount >= 0) { "frameCount must be non-negative" }
 
 		var simulator: MovementSimulator? = null
-		var shared = siblings
-		val frames = ArrayList<SimulatedTrajectoryFrame>(frameCount)
+		var reusedFrames = 0
+		var shared = prefixes?.root
+		val frames = ArrayList<SimulatedTrajectoryFrame>(minOf(8, frameCount))
 		var current = initialState
 		var world = environment
-		val edits = ArrayList<FrameEdit>()
+		var edits: MutableList<FrameEdit>? = null
 
 		for (frame in 0 until frameCount) {
 			var input = program.input(frame, current)
 			input.use?.let { use ->
 				val editable = world as? EditableEnvironment
 				val applied = editable?.let { DoorRules.edits(it, current, profile, use) }
-					?: return TrajectoryRollout(initialState, frames, TrajectoryRolloutTermination.Rejected(frame, RefusedUseException(use)), edits)
+					?: return TrajectoryRollout(initialState, frames, TrajectoryRolloutTermination.Rejected(frame, RefusedUseException(use)), edits.orEmpty(), reusedFrames)
 				if (applied.isNotEmpty()) {
 					world = editable.edited(applied)
-					applied.mapTo(edits) { FrameEdit(frame, it) }
+					val changes = edits ?: ArrayList<FrameEdit>().also { edits = it }
+					applied.mapTo(changes) { FrameEdit(frame, it) }
 					if (simulator != null) simulator = MovementSimulator(profile, world, current)
 				}
 			}
-			if (shared.isNotEmpty()) {
-				shared = shared.filter { sibling -> frame < sibling.size && physicallyEqual(sibling[frame].input, input) }
-				val match = shared.firstOrNull()?.get(frame)
-				if (match != null) {
-					val reused = if (match.input == input) match
-					else {
-						val turned = profile.turn(current.rotation, input.rotation)
-						SimulatedTrajectoryFrame(frame, input, match.state.copy(rotation = turned, turn = profile.turnBetween(current.rotation, turned)))
-					}
-					current = reused.state
-					frames += reused
-					if (observer?.invoke(reused) == true) break
-					continue
-				}
+			shared = shared?.get(input)
+			val cached = shared?.frame
+			if (cached != null) {
+				current = cached.state
+				reusedFrames++
+				frames += cached
+				if (observer?.invoke(cached) == true) break
+				continue
 			}
 			val next = try {
 				val active = simulator ?: MovementSimulator(profile, world, current).also { simulator = it }
@@ -109,7 +119,8 @@ object TrajectoryRolloutEngine {
 						)
 						else -> TrajectoryRolloutTermination.Rejected(frame, failure)
 					},
-					edits = edits,
+					edits = edits.orEmpty(),
+					reusedFrames = reusedFrames,
 				)
 			}
 			current = next
@@ -122,17 +133,8 @@ object TrajectoryRolloutEngine {
 			initialState = initialState,
 			frames = frames,
 			termination = TrajectoryRolloutTermination.Completed,
-			edits = edits,
+			reusedFrames = reusedFrames,
+			edits = edits.orEmpty(),
 		)
-	}
-
-	private fun physicallyEqual(a: MovementSimulationInput, b: MovementSimulationInput): Boolean {
-		if (a.forward.toRawBits() != b.forward.toRawBits() || a.strafe.toRawBits() != b.strafe.toRawBits()) return false
-		if (a.jump != b.jump || a.sneak != b.sneak || a.sprint != b.sprint || a.useItemSlowdown != b.useItemSlowdown) return false
-		if (a.use != b.use) return false
-		val first = a.rotation
-		val second = b.rotation
-		if (first == null || second == null) return first == null && second == null
-		return first.yawF.toRawBits() == second.yawF.toRawBits() && first.pitchF.toRawBits() == second.pitchF.toRawBits()
 	}
 }

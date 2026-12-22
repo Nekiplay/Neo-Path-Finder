@@ -1,7 +1,9 @@
 package com.nekiplay.neopathfinder.pathing.session
 
 import com.lambda.Lambda.LOG
+import com.nekiplay.neopathfinder.pathing.coarse.CoarsePlanningState
 import com.nekiplay.neopathfinder.pathing.coarse.SpeedClass
+import com.nekiplay.neopathfinder.pathing.core.Stance
 import com.nekiplay.neopathfinder.pathing.core.PLANNER_THREAD_PRIORITY
 import com.nekiplay.neopathfinder.pathing.debug.ImprovementDiff
 import com.nekiplay.neopathfinder.pathing.debug.PlanDump
@@ -99,8 +101,17 @@ internal class PlanningJob(
 		}
 		val began = System.nanoTime()
 		enter("awaiting a coarse route from $start")
-		val frame = (if (resumed) coarse.resumable(leg, start, SpeedClass.of(preparation.initial.velocity.horizontalDistance())) else null)
-			?: coarse.awaitRoute(leg, start, cancelled)
+		val resumedFrame = if (resumed) coarse.resumable(leg, start, SpeedClass.of(preparation.initial.velocity.horizontalDistance())) else null
+		if (resumed && resumedFrame == null && rehearsal == null && CoarseService.elevated(start, goal)) {
+			// A short opening walk may end between two jump nodes. Reuse only
+			// the exit location and certify a fresh crossing from the new body.
+			val guide = coarse.awaitFrame(leg, CoarseService.APPROACH_BUDGET_NANOS / 1_000_000L)
+			if (guide != null && guide.provisional && guide.goal == goal && guide.start != start &&
+				guide.start.y == start.y && kotlin.math.abs(guide.start.x - start.x) <= 3 &&
+				kotlin.math.abs(guide.start.z - start.z) <= 3 && !cancelled()
+			) guide.route.swimExit()?.let { exit -> crossing(exit)?.let { return it } }
+		}
+		val frame = resumedFrame ?: coarse.awaitRoute(leg, start, cancelled)
 		if (cancelled()) return PathPlanResult.Cancelled.also { enter("cancelled") }
 		if (frame == null) return noRoute().also { enter("no coarse route") }
 		enter("searching")
@@ -111,6 +122,29 @@ internal class PlanningJob(
 			System.currentTimeMillis() - preparation.startedMillis, world.terrainLedger(),
 		)
 		if (rehearsal != null) return rehearse(frame).also { enter("finished: ${it::class.simpleName}") }
+		frame.route.swimExit()?.let { exit -> crossing(exit)?.let { return it } }
+		val result = follow(frame)
+		if (result !is PathPlanResult.Failed || !frame.provisional || publications != 0 || cancelled()) return result
+		// Sparse guidance can miss a necessary detour. Retry with full labels
+		// only if no input has been issued from this search.
+		enter("awaiting full route after provisional search")
+		val repaired = coarse.awaitRoute(leg, start, cancelled, requireSettled = true) ?: return result
+		return if (cancelled()) PathPlanResult.Cancelled else follow(repaired)
+	}
+
+	private fun crossing(exit: Stance): PathPlanResult.Planned? {
+		val revision = world.revision
+		val crossing = try {
+			swimCrossing(preparation, snapshot, CoarsePlanningState.libraryFor(preparation.moveOptions), exit, revision, rootEdits(), cancelled)
+		} catch (_: SimulationEnvironmentException) {
+			null
+		}
+		LOG.info("Swim crossing {} -> {} certified={} revisionStable={}", start, exit, crossing != null, revision == world.revision)
+		if (crossing != null && revision == world.revision && !cancelled()) return PathPlanResult.Planned(crossing)
+		return null
+	}
+
+	private fun follow(frame: CoarseService.Frame): PathPlanResult {
 		return CoarseFollower(coarse, world, snapshot, leg, frame, preparation.initial.air, preparation.profile.canDrown, keepsWalkedFrames = preparation.liveImprover, avoidsMobs = !throughMobs).use { follower ->
 			walk(follower).let { if (it is PathPlanResult.Failed && !throughMobs && mobsOnRoute(follower)) it.copy(mobs = true) else it }.also {
 				enter("finished: ${it::class.simpleName}")
@@ -262,6 +296,8 @@ internal class PlanningJob(
 	}
 
 	private fun walk(follower: CoarseFollower): PathPlanResult {
+		fun gcMillis() = java.lang.management.ManagementFactory.getGarbageCollectorMXBeans().sumOf { it.collectionTime.coerceAtLeast(0L) }
+		val gcStart = gcMillis()
 		val startedNanos = System.nanoTime()
 		return walkHorizon(
 			follower.route, journey.planner(leg), preparation.initial, preparation.profile, snapshot, preparation.seedConfig, execution,
@@ -278,6 +314,9 @@ internal class PlanningJob(
 			probe = probe,
 			onConcluded = {
 				record(it)
+				LOG.info("Trajectory elapsedMs={} batchMs={} certificationMs={} frames={} reused={} jvmGcMs={}",
+					(System.nanoTime() - startedNanos) / 1e6, it.batchNanos / 1e6, it.certificationNanos / 1e6,
+					it.rolloutFrames, it.reusedFrames, gcMillis() - gcStart)
 				if (LOG.isDebugEnabled) {
 					val elapsed = (System.nanoTime() - startedNanos).coerceAtLeast(1L)
 					val runtime = Runtime.getRuntime()

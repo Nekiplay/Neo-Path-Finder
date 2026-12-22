@@ -62,7 +62,7 @@ internal class Publisher(
 
 	private var refusedCommit: CommitInputs? = null
 
-	private var deferredPlunge: ValueAnchor? = null
+	private var deferredPrefix: ValueAnchor? = null
 
 	private var firstOffered: Solution? = null
 
@@ -85,8 +85,13 @@ internal class Publisher(
 		if (!field.guide(anchor.stance, SpeedClass.STOPPED).isFinite()) return refuse(Refusal.UNSTOPPABLE)
 		if (incumbent.best?.anchor?.descendsFrom(anchor) == false) return refuse(Refusal.OFF_INCUMBENT)
 		if (tip == null) {
-			if (anchor.elapsed < searchConfig.horizonCommitFrames && (anchor.decision as? TrajectoryDecision.Fall)?.water != true) return
-			if (!firstPublicationDue()) return deferPlunge(anchor)
+			val walking = anchor.decision?.movement == MovementId.WALK && anchor.state.onGround && !anchor.state.touchingWater
+			val minimum = if (walking) searchConfig.firstWalkFrames() else searchConfig.horizonCommitFrames
+			if (anchor.elapsed < minimum && (anchor.decision as? TrajectoryDecision.Fall)?.water != true) return
+			// A grounded prefix can start early only after the same braking and replay checks.
+			if (!firstPublicationDue() && !(walking && live && clock.elapsedMillis() >= searchConfig.safePrefixDelayMillis)) {
+				return deferPrefix(anchor)
+			}
 			if (remaining <= FIRST_PUBLISH_MIN_REMAINING_TICKS) return
 		} else {
 			if (!publications.upToDate) return refuse(Refusal.UNJUDGED)
@@ -118,20 +123,26 @@ internal class Publisher(
 		if (sealable && incumbent.ready(solution)) publishFinal(solution)
 	}
 
-	fun publishDeferredPlunge() {
-		val anchor = deferredPlunge ?: return
-		if (!firstPublicationDue()) return
-		deferredPlunge = null
-		publishPrefix(anchor)
+	private var nextFallback = 0
+
+	fun tryFirstPrefix() {
+		if (sink == null || publications.tip != null || !firstPublicationDue()) return
+		val anchor = deferredPrefix
+		deferredPrefix = null
+		if (anchor != null && frontier.canReach(anchor)) publishPrefix(anchor)
+		if (publications.tip != null || budget.count < nextFallback) return
+		// A live branch may pass the cap before the first publication window.
+		// Walk its ancestors even if nothing has reached the parking horizon.
+		nextFallback = budget.count + 128
+		commit(urgent = false, along = incumbent.best?.anchor)
 	}
 
 	private fun firstPublicationDue(): Boolean =
 		clock.elapsedMillis() >= searchConfig.safePrefixDelayMillis && budget.count >= searchConfig.minCommitExpansions
 
-	private fun deferPlunge(anchor: ValueAnchor) {
-		if (anchor.decision?.movement != MovementId.FALL) return
-		val held = deferredPlunge
-		if (held == null || arrivalEstimate(anchor) < arrivalEstimate(held)) deferredPlunge = anchor
+	private fun deferPrefix(anchor: ValueAnchor) {
+		val held = deferredPrefix
+		if (held == null || arrivalEstimate(anchor) < arrivalEstimate(held)) deferredPrefix = anchor
 	}
 
 	fun commit(urgent: Boolean, along: ValueAnchor? = null): Boolean {
@@ -226,6 +237,7 @@ internal class Publisher(
 	}
 
 	private fun publish(anchor: ValueAnchor, brake: ValueAnchor, certified: MotionPlanResult.Success, arrives: Boolean) {
+		deferredPrefix = null
 		publications.record(anchor, brake, certified)
 		expansionsAtPublish = budget.count
 		refusedCommit = null

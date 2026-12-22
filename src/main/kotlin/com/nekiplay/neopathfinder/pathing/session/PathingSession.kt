@@ -85,7 +85,13 @@ class PathingSession internal constructor(
 
 	fun isFinished(request: PathingRequest): Boolean = !(active && this.request === request)
 
+	internal var startedNanos = 0L
+		private set
+	private var firstInputPosition: Vec3? = null
+	private var moved = false
+
 	fun SafeContext.start() {
+		startedNanos = System.nanoTime()
 		assertClientThread()
 		if (request.rotationConfig.rotationMode == RotationMode.Silent) {
 			return fail(
@@ -103,6 +109,10 @@ class PathingSession internal constructor(
 		if (!active) return
 		applySettingsChanges()
 		if (!active) return
+		if (!moved && firstInputPosition?.let { player.position().distanceToSqr(it) > 1e-8 } == true) {
+			moved = true
+			Lambda.LOG.info("Path session first displacement after input at {} ms", (System.nanoTime() - startedNanos) / 1e6)
+		}
 		advanceWorld()
 		if (!active) return
 		with(heartbeat) { beat(this@PathingSession) }
@@ -133,6 +143,10 @@ class PathingSession internal constructor(
 				with(execution) { reject(path, frame, deviation, observe(path.plan, frame), afterInput = false) }
 				return null
 			}
+		}
+		if (firstInputPosition == null && (input.forward != 0.0 || input.strafe != 0.0 || input.jump)) {
+			firstInputPosition = player.position()
+			Lambda.LOG.info("Path session first movement input at {} ms", (System.nanoTime() - startedNanos) / 1e6)
 		}
 		return input
 	}

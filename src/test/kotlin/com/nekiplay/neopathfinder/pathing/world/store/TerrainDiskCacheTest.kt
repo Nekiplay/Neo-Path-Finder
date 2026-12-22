@@ -1,5 +1,13 @@
 package com.nekiplay.neopathfinder.pathing.world.store
 
+import com.nekiplay.neopathfinder.pathing.core.Stance
+import com.nekiplay.neopathfinder.pathing.core.PathingChunk
+import net.minecraft.SharedConstants
+import net.minecraft.server.Bootstrap
+import net.minecraft.world.level.block.Block
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.chunk.PalettedContainer
+import net.minecraft.world.level.chunk.Strategy
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -7,6 +15,59 @@ import org.junit.rules.TemporaryFolder
 
 class TerrainDiskCacheTest {
 	@get:Rule val folder = TemporaryFolder()
+
+	@Test
+	fun recentSnapshotsAreSharedReplacedAndEvicted() {
+		open().use { cache ->
+			cache.store(0, 0, arrayOfNulls(24))
+			cache.flush()
+			val first = requireNotNull(cache.loadChunk(0, 0))
+			assertSame(first, cache.loadChunk(0, 0))
+			cache.store(0, 0, arrayOfNulls(24))
+			cache.flush()
+			val second = requireNotNull(cache.loadChunk(0, 0))
+			assertNotSame(first, second)
+			for (x in 1..256) cache.store(x, 0, arrayOfNulls(24))
+			cache.flush()
+			assertNotSame(second, requireNotNull(cache.loadChunk(0, 0)))
+			cache.invalidate(256, 0)
+			assertNull(cache.loadChunk(256, 0))
+		}
+	}
+
+	@Test
+	fun binarySnapshotPreservesGroundWaterAndAirAfterReopen() {
+		SharedConstants.tryDetectVersion()
+		Bootstrap.bootStrap()
+		val section = PalettedContainer(Blocks.AIR.defaultBlockState(), Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY))
+		section.set(1, 0, 3, Blocks.STONE.defaultBlockState())
+		section.set(1, 1, 3, Blocks.WATER.defaultBlockState())
+		open().use { cache ->
+			cache.store(-2, 4, Array(24) { if (it == 1) section.copy() else null }, waitForSlot = true)
+			section.set(1, 1, 3, Blocks.AIR.defaultBlockState())
+		}
+		open().use { cache ->
+			val saved = requireNotNull(cache.loadChunk(-2, 4)?.states?.get(1))
+			assertSame(Blocks.STONE, saved.get(1, 0, 3).block)
+			assertSame(Blocks.WATER, saved.get(1, 1, 3).block)
+			assertTrue(saved.get(1, 2, 3).isAir)
+		}
+	}
+
+	@Test
+	fun rememberedCrossingsJoinAfterReopenAndExpireOnNeighborChanges() {
+		val path = (12..22).map { Stance(it, 0, 0) }
+		open().use {
+			it.navigation.remember(path.take(5))
+			it.navigation.remember(path.drop(4))
+		}
+		open().use {
+			assertEquals(path, it.navigation.find(path.first(), path.last()))
+			it.navigation.invalidate(setOf(PathingChunk(2, 0)))
+			assertNull(it.navigation.find(path.first(), path.last()))
+		}
+		open().use { assertNull(it.navigation.find(path.first(), path.last())) }
+	}
 
 	private fun open() = TerrainDiskCache(folder.root.toPath(), -4, 24, 1)
 

@@ -12,8 +12,101 @@ import org.junit.Test
 
 class CoarsePlannerTest {
 	@Test
+	fun forwardGuidanceDetoursAndHonorsCancellation() {
+		val start = Stance(0, 0, 0)
+		val goal = Stance(70, 0, 6)
+		val view = object : CoarseVoxelView by WarmFlatView() {
+			override fun isKnown(x: Int, y: Int, z: Int) = x != 20 || z >= 10
+			override fun entityAt(x: Int, y: Int, z: Int) = x == 40 && z < 12
+		}
+		val planner = CoarsePlanner(view, CoarsePlanningState.libraryFor(SimpleMoveOptions()), start, goal)
+		assertNull(planner.initialRoute(start, 1) { true })
+		val route = requireNotNull(planner.initialRoute(start, 2) { false })
+		assertEquals(2L, route.snapshotRevision)
+		assertEquals(start, route.nodes.first())
+		assertEquals(goal, route.goal)
+		assertTrue(route.nodes.all { view.isKnown(it.x, it.y, it.z) && !view.entityAt(it.x, it.y, it.z) })
+		assertTrue(route.edges.all { it.standingStart && it.flips.isEmpty() })
+		assertEquals(route.edges.flatMapTo(HashSet()) { it.readSet }, route.dependencies)
+		assertEquals(route.edges.sumOf { it.lowerBoundTicks }, route.lowerBoundTicks, 1e-8)
+		val unknownGoal = object : CoarseVoxelView by WarmFlatView() {
+			override fun isKnown(x: Int, y: Int, z: Int) = x < goal.x
+		}
+		assertNull(CoarsePlanner(unknownGoal, planner.moves, start, goal).initialRoute(start, 2) { false })
+	}
+
+	@Test
+	fun publishesWithoutParkingAfterInitialDelay() {
+		var published = false
+		val config = com.nekiplay.neopathfinder.pathing.search.SearchConfig(
+			maxExpansions = 512, horizonCommitFrames = 2, minCommitExpansions = 64, localHorizonFrames = 0,
+		)
+		MoveLibraryPrewarm.warmPlanner(SimpleMoveOptions(), config) { path, arrives ->
+			if (!arrives && path.plan.frames.isNotEmpty()) published = true
+		}
+		assertTrue(published)
+	}
+
+	@Test
+	fun compareWorkerCounts() {
+		if (System.getenv("NEOPATH_PROFILE_RUNS") == null) return
+		val options = SimpleMoveOptions()
+		MoveLibraryPrewarm.warmPlanner(options)
+		for (workers in listOf(1, 2, 4)) {
+			val began = System.nanoTime()
+			var first = -1.0
+			val result = MoveLibraryPrewarm.warmPlanner(options, parallelism = workers) { _, _ ->
+				if (first < 0) first = (System.nanoTime() - began) / 1e6
+			}
+			assertTrue(first >= 0)
+			println("workers=$workers firstPublishMs=$first elapsedMs=" + (System.nanoTime() - began) / 1e6 + " result=" + result?.javaClass?.simpleName)
+		}
+	}
+
+	@Test
 	fun warmupRunsTrajectorySearch() {
 		assertNotNull(MoveLibraryPrewarm.warmPlanner(SimpleMoveOptions()))
+	}
+
+	@Test
+	fun chunkSearchCrossesBoundariesAndDetoursAroundMissingTerrain() {
+		val start = Stance(-18, 0, 0)
+		val goal = Stance(37, 0, 8)
+		val view = object : CoarseVoxelView by WarmFlatView() {
+			override fun isKnown(x: Int, y: Int, z: Int) = x != 0 || z >= 8
+		}
+		val planner = CoarsePlanner(view, CoarsePlanningState.libraryFor(SimpleMoveOptions()), start, goal)
+		val search = ChunkRoutes(planner)
+		for (weight in listOf(1.0, 1.5)) {
+			val began = System.nanoTime()
+			val route = requireNotNull(search.find(start, 1, { false }, weight))
+			println("chunkWeight=$weight ticks=${route.lowerBoundTicks} ms=" + (System.nanoTime() - began) / 1e6)
+			assertEquals(goal, route.goal)
+			assertTrue(route.nodes.all { view.isKnown(it.x, it.y, it.z) })
+		}
+		val stale = (-18..37).map { Stance(it, 0, 0) } + (1..8).map { Stance(37, 0, it) }
+		assertNull(search.restore(stale, 2) { false })
+		assertNull(search.find(start, 1, { true }))
+	}
+
+	@Test
+	fun straightWalkChecksEachCellBeforePublishing() {
+		val start = Stance(0, 0, 0)
+		val goal = Stance(0, 0, 256)
+		val library = CoarsePlanningState.libraryFor(SimpleMoveOptions())
+		val planner = CoarsePlanner(WarmFlatView(), library, start, goal)
+		val began = System.nanoTime()
+		val route = requireNotNull(planner.straightWalk(start, 1) { false })
+		val labels = route.walkLabels()
+		println("straightWalkMs=" + (System.nanoTime() - began) / 1e6)
+		assertEquals(256, route.edges.size)
+		assertTrue(labels.maps(start))
+		assertEquals(0.0, labels.label(goal, SpeedClass.STOPPED), 0.0)
+		assertNull(planner.straightWalk(start, 1) { true })
+		val gap = object : CoarseVoxelView by WarmFlatView() {
+			override fun isKnown(x: Int, y: Int, z: Int) = z != 120
+		}
+		assertNull(CoarsePlanner(gap, library, start, goal).straightWalk(start, 1) { false })
 	}
 
 	@Test
